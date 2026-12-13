@@ -1,3 +1,4 @@
+import math
 import random
 from random import randint, choice
 from world import tile
@@ -23,9 +24,11 @@ from world.encounters.tomb import generate_ossuary, generate_lich_sanctum
 from world.encounters.spider import generate_web_nest, generate_brood_lair
 from world.encounters.orc import generate_war_barracks, generate_war_hall
 from world.encounters.temple import generate_flooded_hall, generate_temple_sanctum
+from world.encounters.bandit import generate_bandit_den, generate_bandit_vault
+from world.encounters.centerpieces import CENTERPIECES
 
-ROOM_DRESSERS = {"church_nave": generate_church_nave, "goblin_camp": generate_goblin_camp, "ossuary": generate_ossuary, "web_nest": generate_web_nest, "war_barracks": generate_war_barracks, "flooded_hall": generate_flooded_hall}
-BOSS_DRESSERS = {"church_sanctum": generate_church_sanctum, "goblin_hall": generate_goblin_hall, "lich_sanctum": generate_lich_sanctum, "brood_lair": generate_brood_lair, "war_hall": generate_war_hall, "temple_sanctum": generate_temple_sanctum}
+ROOM_DRESSERS = {"church_nave": generate_church_nave, "goblin_camp": generate_goblin_camp, "ossuary": generate_ossuary, "web_nest": generate_web_nest, "war_barracks": generate_war_barracks, "flooded_hall": generate_flooded_hall, "bandit_den": generate_bandit_den}
+BOSS_DRESSERS = {"church_sanctum": generate_church_sanctum, "goblin_hall": generate_goblin_hall, "lich_sanctum": generate_lich_sanctum, "brood_lair": generate_brood_lair, "war_hall": generate_war_hall, "temple_sanctum": generate_temple_sanctum, "bandit_vault": generate_bandit_vault}
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +231,44 @@ _ROOM_PROPS = [
 ]
 
 
+class ShapedRoom:
+    is_centerpiece = True
+
+    def __init__(self, tiles, center):
+        self._tiles = frozenset(tiles)
+        self._center = center
+        xs = [x for x, _ in self._tiles]
+        ys = [y for _, y in self._tiles]
+        self.x1, self.x2 = min(xs) - 1, max(xs) + 1
+        self.y1, self.y2 = min(ys) - 1, max(ys) + 1
+
+    def center(self):
+        return self._center
+
+    def contains(self, x, y):
+        return (x, y) in self._tiles
+
+    def inner_tiles(self):
+        return iter(sorted(self._tiles, key=lambda t: (t[1], t[0])))
+
+    def edge_tiles(self):
+        return [
+            (x, y) for x, y in self._tiles
+            if any((x + dx, y + dy) not in self._tiles for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        ]
+
+    def intersects(self, other, padding=1):
+        return (
+            self.x1 - padding <= other.x2 + padding and
+            self.x2 + padding >= other.x1 - padding and
+            self.y1 - padding <= other.y2 + padding and
+            self.y2 + padding >= other.y1 - padding
+        )
+
+
 def room_interior_area(room):
+    if getattr(room, "is_centerpiece", False):
+        return 10 ** 9
     if isinstance(room, LShapedRoom):
         h_area = max(0, (room.h_x2 - room.h_x1 - 2)) * max(0, (room.h_y2 - room.h_y1 - 2))
         v_area = max(0, (room.v_x2 - room.v_x1 - 2)) * max(0, (room.v_y2 - room.v_y1 - 2))
@@ -656,6 +696,40 @@ def _dig_plus_shaped_room(game_map, plus_room):
 # Main generator
 # ---------------------------------------------------------------------------
 
+def _walkable_component(game_map, start):
+    seen, queue = {start}, [start]
+    while queue:
+        x, y = queue.pop()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = (x + dx, y + dy)
+            if nxt not in seen and 0 <= nxt[0] < game_map.width and 0 <= nxt[1] < game_map.height and not game_map.tiles[nxt[1]][nxt[0]].blocked:
+                seen.add(nxt)
+                queue.append(nxt)
+    return seen
+
+
+def _force_connect(game_map, start, target):
+    component = _walkable_component(game_map, start)
+    if target in component:
+        return
+    near_x, near_y = min(component, key=lambda p: abs(p[0] - target[0]) + abs(p[1] - target[1]))
+    _dig_tunnel_h(game_map, near_x, target[0], near_y)
+    _dig_tunnel_v(game_map, near_y, target[1], target[0])
+
+
+def _dig_shaped_room(game_map, room):
+    for x, y in room.inner_tiles():
+        if 0 < x < game_map.width - 1 and 0 < y < game_map.height - 1:
+            game_map.tiles[y][x] = _plain_floor()
+
+
+def _light_centerpiece(game_map, room, torch_list, count=6):
+    center_x, center_y = room.center()
+    edge = sorted(room.edge_tiles(), key=lambda t: math.atan2(t[1] - center_y, t[0] - center_x))
+    for x, y in edge[::max(1, len(edge) // count)][:count]:
+        _place_torch(game_map, x, y, torch_list)
+
+
 def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room_max_size=10,
                       seed=None, spawn_downstairs=True, profile=None):
     """
@@ -705,6 +779,15 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     # Maximum tunnel length to prevent long winding corridors (in Manhattan distance)
     # This is roughly 40% of the region's diagonal
     max_tunnel_length = int(((region_width ** 2 + region_height ** 2) ** 0.5) * 0.4)
+
+    centerpiece_room = None
+    if profile is not None and profile.centerpiece:
+        shape_fn, _ = CENTERPIECES[profile.centerpiece]
+        piece_x = min(max(center_x, 13), game_map.width - 14)
+        piece_y = min(max(center_y, 13), game_map.height - 14)
+        centerpiece_room = ShapedRoom(shape_fn(piece_x, piece_y), (piece_x, piece_y))
+        _dig_shaped_room(game_map, centerpiece_room)
+        rooms.append(centerpiece_room)
 
     # ------------------------------------------------------------------
     # 1. Generate rooms
@@ -762,6 +845,10 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
         rooms.append(new_room)
         if len(rooms) >= max_rooms:
             break
+
+    if centerpiece_room is not None and len(rooms) > 1:
+        rooms.remove(centerpiece_room)
+        rooms.append(centerpiece_room)
 
     # Fallback
     if not rooms:
@@ -905,7 +992,8 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     # via stairs_down_room references) even when spawn_downstairs is False
     # -- that room stays "the far room" structurally, it just never gets an
     # actual downstairs tile placed in it on a dungeon's final floor.
-    stairs_down_room = max(rooms[1:], key=lambda r: _room_distance(rooms[0], r)) if len(rooms) > 1 else rooms[0]
+    stairs_candidates = [r for r in rooms[1:] if r is not centerpiece_room] or rooms[1:]
+    stairs_down_room = max(stairs_candidates, key=lambda r: _room_distance(rooms[0], r)) if stairs_candidates else rooms[0]
     if spawn_downstairs:
         stairs_positions['down'] = _place_stair(game_map, stairs_down_room, stairs_down)
     stairs_positions['up'] = _place_stair(game_map, stairs_up_room, stairs_up, avoid=stairs_positions.get('down'))
@@ -914,7 +1002,7 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     # 4. Water features
     # ------------------------------------------------------------------
     water_spawn_chance = profile.water_chance if profile and profile.water_chance is not None else 0.4 + level_number * 0.05   # increases with depth
-    water_tiles = generate_water_features(game_map, rooms, min(water_spawn_chance, 0.85))
+    water_tiles = generate_water_features(game_map, [r for r in rooms if r is not centerpiece_room], min(water_spawn_chance, 0.85))
 
     # Protect stairs from being overwritten by water
     for wx, wy in water_tiles:
@@ -949,6 +1037,7 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
         and not isinstance(room, LShapedRoom)
         and not isinstance(room, CircleRoom)  # Exclude circular temples
         and not isinstance(room, PlusShapedRoom)  # Exclude plus-shaped rooms
+        and not getattr(room, "is_centerpiece", False)
         and (room.x2 - room.x1) >= 8
         and (room.y2 - room.y1) >= 9
     ]
@@ -1013,10 +1102,13 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     #     the largest room after the first.
     # ------------------------------------------------------------------
     themed_rooms = set()
+    if centerpiece_room is not None:
+        _force_connect(game_map, stairs_positions['up'], centerpiece_room.center())
+
     if profile is not None:
         taken_room_ids = set(prison_blocked_sides) | crypt_room_ids
 
-        if profile.boss_dresser and not spawn_downstairs and len(rooms) > 1:
+        if profile.boss_dresser and centerpiece_room is None and not spawn_downstairs and len(rooms) > 1:
             boss_room = max(rooms[1:], key=room_interior_area)
             if id(boss_room) not in taken_room_ids:
                 if BOSS_DRESSERS[profile.boss_dresser](game_map, boss_room, stairs_positions):
@@ -1042,6 +1134,11 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
                 if ROOM_DRESSERS[dresser_name](game_map, candidate, stairs_positions):
                     themed_rooms.add(id(candidate))
                     rooms_placed += 1
+
+        if centerpiece_room is not None:
+            CENTERPIECES[profile.centerpiece][1](game_map, centerpiece_room, stairs_positions, not spawn_downstairs)
+            _light_centerpiece(game_map, centerpiece_room, torch_light_sources)
+            themed_rooms.add(id(centerpiece_room))
 
     # ------------------------------------------------------------------
     # 7. Repair tunnels that cut through prison-blocked walls
@@ -1154,6 +1251,8 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     for room in rooms:
         # Skip circular temple and plus-shaped rooms — they have their own special handling
         if isinstance(room, CircleRoom) or isinstance(room, PlusShapedRoom):
+            continue
+        if room is centerpiece_room:
             continue
             
         is_stair_room = (room is stairs_up_room or room is stairs_down_room)
@@ -1270,5 +1369,11 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
             break   # only attempt one chest per room regardless
 
 
+
+    if centerpiece_room is not None:
+        _force_connect(game_map, stairs_positions['up'], centerpiece_room.center())
+        if centerpiece_room in rooms:
+            rooms.remove(centerpiece_room)
+            rooms.append(centerpiece_room)
 
     return rooms, stairs_positions, torch_light_sources, prison_prisoners

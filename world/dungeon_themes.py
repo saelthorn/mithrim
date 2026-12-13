@@ -9,6 +9,7 @@ from entities.monster import (
     Goblin, GoblinArcher, Hobgoblin, GoblinBoss, Wolf, Mummy,
     Spiderling, GiantScorpion, Orc, OrcShaman, Troll, Owlbear,
     Lizardfolk, LizardfolkArcher, LizardfolkShaman, Crocodile,
+    Bandit, BanditArcher, Thug,
 )
 
 
@@ -21,6 +22,7 @@ class DungeonFloorProfile:
     boss_dresser: str = None
     crypt_rooms: tuple = None
     water_chance: float = None
+    centerpiece: str = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -107,6 +109,7 @@ CULT_CHURCH_THEME = register_theme(DungeonTheme(
     floor_profiles={
         1: DungeonFloorProfile(
             "Desecrated Chapel",
+            centerpiece="cathedral",
             room_props=(
                 tile.rubble, tile.rubble, tile.rubble, tile.bones, tile.cob_web,
                 tile.cob_web, tile.dungeon_grass, tile.dungeon_grass_two, tile.crate,
@@ -115,6 +118,7 @@ CULT_CHURCH_THEME = register_theme(DungeonTheme(
         ),
         2: DungeonFloorProfile(
             "Catacombs",
+            centerpiece="cathedral",
             room_props=(
                 tile.bones, tile.bones, tile.fresh_bones, tile.rubble,
                 tile.cob_web, tile.cob_web, tile.mushroom,
@@ -124,9 +128,9 @@ CULT_CHURCH_THEME = register_theme(DungeonTheme(
         ),
         3: DungeonFloorProfile(
             "Inner Sanctum",
+            centerpiece="cathedral",
             room_props=(tile.fresh_bones, tile.fresh_bones, tile.bones, tile.rubble, tile.cob_web),
             room_dressers=(("church_nave", 1, 0.5),),
-            boss_dresser="church_sanctum",
         ),
     },
     biome_weights={"forest": 1, "plains": 1},
@@ -154,6 +158,7 @@ GOBLIN_HIDEOUT_THEME = register_theme(DungeonTheme(
     floor_profiles={
         1: DungeonFloorProfile(
             "Goblin Warrens",
+            centerpiece="cavern",
             room_props=(
                 tile.crate, tile.barrel, tile.hay, tile.bones,
                 tile.rubble, tile.rubble, tile.cob_web,
@@ -163,10 +168,10 @@ GOBLIN_HIDEOUT_THEME = register_theme(DungeonTheme(
         ),
         2: DungeonFloorProfile(
             "Chieftain's Den",
+            centerpiece="cavern",
             room_props=(tile.crate, tile.barrel, tile.bones, tile.fresh_bones, tile.rubble, tile.hay),
             prop_chance=0.2,
             room_dressers=(("goblin_camp", 1, 0.5),),
-            boss_dresser="goblin_hall",
         ),
     },
     biome_weights={"hills": 2, "forest": 1, "mountains": 1},
@@ -195,6 +200,7 @@ ANCIENT_TOMB_THEME = register_theme(DungeonTheme(
     floor_profiles={
         1: DungeonFloorProfile(
             "Burial Halls",
+            centerpiece="hall_of_kings",
             room_props=(tile.bones, tile.bones, tile.rubble, tile.cob_web, tile.cob_web),
             prop_chance=0.18,
             room_dressers=(("ossuary", 1, 0.6),),
@@ -202,6 +208,7 @@ ANCIENT_TOMB_THEME = register_theme(DungeonTheme(
         ),
         2: DungeonFloorProfile(
             "Ossuary Depths",
+            centerpiece="hall_of_kings",
             room_props=(tile.bones, tile.bones, tile.rubble, tile.cob_web, tile.mushroom),
             prop_chance=0.22,
             room_dressers=(("ossuary", 2, 0.7),),
@@ -209,10 +216,10 @@ ANCIENT_TOMB_THEME = register_theme(DungeonTheme(
         ),
         3: DungeonFloorProfile(
             "Lich's Sanctum",
+            centerpiece="hall_of_kings",
             room_props=(tile.bones, tile.rubble, tile.cob_web, tile.cob_web),
             prop_chance=0.15,
             room_dressers=(("ossuary", 1, 0.5),),
-            boss_dresser="lich_sanctum",
             crypt_rooms=(2, 0.6),
         ),
     },
@@ -241,6 +248,7 @@ SPIDER_NEST_THEME = register_theme(DungeonTheme(
     floor_profiles={
         1: DungeonFloorProfile(
             "Webbed Burrows",
+            centerpiece="web_hall",
             room_props=(
                 tile.cob_web, tile.cob_web, tile.cob_web, tile.bones,
                 tile.fresh_bones, tile.rubble, tile.mushroom,
@@ -250,20 +258,20 @@ SPIDER_NEST_THEME = register_theme(DungeonTheme(
         ),
         2: DungeonFloorProfile(
             "Brood Chambers",
+            centerpiece="web_hall",
             room_props=(
                 tile.cob_web, tile.cob_web, tile.cob_web, tile.fresh_bones,
                 tile.mushroom, tile.bones,
             ),
             prop_chance=0.18,
             room_dressers=(("web_nest", 2, 0.6),),
-            boss_dresser="brood_lair",
         ),
         3: DungeonFloorProfile(
             "Brood Mother's Lair",
+            centerpiece="web_hall",
             room_props=(tile.cob_web, tile.cob_web, tile.fresh_bones, tile.mushroom, tile.bones),
             prop_chance=0.18,
             room_dressers=(("web_nest", 1, 0.5),),
-            boss_dresser="brood_lair",
         ),
     },
     biome_weights={"forest": 2, "swamp": 1, "hills": 1},
@@ -292,22 +300,24 @@ ORC_STRONGHOLD_THEME = register_theme(DungeonTheme(
     floor_profiles={
         1: DungeonFloorProfile(
             "Gatehouse",
+            centerpiece="arena",
             room_props=(tile.crate, tile.barrel, tile.bones, tile.rubble, tile.hay, tile.rubble),
             prop_chance=0.18,
             room_dressers=(("war_barracks", 2, 0.7),),
         ),
         2: DungeonFloorProfile(
             "Barracks",
+            centerpiece="arena",
             room_props=(tile.crate, tile.barrel, tile.bones, tile.hay, tile.rubble),
             prop_chance=0.2,
             room_dressers=(("war_barracks", 2, 0.8),),
         ),
         3: DungeonFloorProfile(
             "War Hall",
+            centerpiece="arena",
             room_props=(tile.bones, tile.fresh_bones, tile.rubble, tile.crate, tile.barrel),
             prop_chance=0.18,
             room_dressers=(("war_barracks", 1, 0.5),),
-            boss_dresser="war_hall",
         ),
     },
     biome_weights={"mountains": 2, "hills": 1},
@@ -336,6 +346,7 @@ SUNKEN_TEMPLE_THEME = register_theme(DungeonTheme(
     floor_profiles={
         1: DungeonFloorProfile(
             "Flooded Approach",
+            centerpiece="atrium",
             room_props=(tile.dungeon_grass, tile.dungeon_grass_two, tile.rubble, tile.mushroom, tile.cob_web, tile.bones),
             prop_chance=0.18,
             room_dressers=(("flooded_hall", 2, 0.6),),
@@ -343,22 +354,68 @@ SUNKEN_TEMPLE_THEME = register_theme(DungeonTheme(
         ),
         2: DungeonFloorProfile(
             "Sunken Halls",
+            centerpiece="atrium",
             room_props=(tile.dungeon_grass, tile.rubble, tile.mushroom, tile.bones, tile.fresh_bones),
             prop_chance=0.18,
             room_dressers=(("flooded_hall", 2, 0.7),),
-            boss_dresser="temple_sanctum",
             water_chance=0.8,
         ),
         3: DungeonFloorProfile(
             "Drowned Sanctum",
+            centerpiece="atrium",
             room_props=(tile.dungeon_grass, tile.rubble, tile.mushroom, tile.bones, tile.cob_web),
             prop_chance=0.16,
             room_dressers=(("flooded_hall", 1, 0.5),),
-            boss_dresser="temple_sanctum",
             water_chance=0.85,
         ),
     },
     biome_weights={"swamp": 2, "plains": 1},
+))
+
+BANDIT_FORT_THEME = register_theme(DungeonTheme(
+    key="bandit_fort",
+    name="Bandit Fort",
+    floor_range=(2, 3),
+    exterior_structure="bandit_fort",
+    monster_tiers={
+        1: [Bandit, BanditArcher, GiantRat],
+        2: [Bandit, BanditArcher, Thug, Wolf],
+        3: [Bandit, BanditArcher, Thug, Wolf],
+    },
+    boss_pools={
+        1: ["BanditCaptain"],
+        2: ["BanditCaptain"],
+        3: ["BanditCaptain"],
+    },
+    monster_groups={
+        "Bandit": ["Bandit", "Bandit", "BanditArcher", "Thug"],
+        "BanditArcher": ["Bandit", "BanditArcher", "BanditArcher"],
+        "Thug": ["Thug", "Bandit", "BanditArcher"],
+    },
+    floor_profiles={
+        1: DungeonFloorProfile(
+            "Smuggler's Cellar",
+            centerpiece="feast_hall",
+            room_props=(tile.crate, tile.crate, tile.barrel, tile.barrel, tile.bones, tile.rubble, tile.cob_web),
+            prop_chance=0.2,
+            room_dressers=(("bandit_den", 2, 0.7),),
+        ),
+        2: DungeonFloorProfile(
+            "Gang Quarters",
+            centerpiece="feast_hall",
+            room_props=(tile.crate, tile.barrel, tile.bones, tile.rubble, tile.hay),
+            prop_chance=0.2,
+            room_dressers=(("bandit_den", 2, 0.7),),
+        ),
+        3: DungeonFloorProfile(
+            "Captain's Vault",
+            centerpiece="feast_hall",
+            room_props=(tile.crate, tile.crate, tile.barrel, tile.bones, tile.rubble),
+            prop_chance=0.18,
+            room_dressers=(("bandit_den", 1, 0.5),),
+        ),
+    },
+    biome_weights={"plains": 2},
 ))
 
 def theme_for_entrance(world_seed, location, biome):
