@@ -3960,8 +3960,8 @@ class Lich(Monster):
             "Rise, my servants. We have guests.",
         ]
 
-        self.hp = 90
-        self.max_hp = 90
+        self.hp = 315
+        self.max_hp = 315
         self.attack_bonus = 8
         self.armor_class = 17
         self.kill_reputation = {"necromancers": -10, "church": 5}
@@ -4274,6 +4274,140 @@ class LizardfolkChieftain(Monster):
             "STR": False,
             "DEX": False,
             "CON": True,
+            "INT": False,
+            "WIS": True,
+            "CHA": False,
+        }
+
+
+class Bandit(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'BND', 'Bandit', (150, 110, 60))
+        self.ambient_messages = [
+            "{name} flips a coin and pockets it with a grin...",
+            "{name} picks at their teeth with a dagger...",
+            "{name} keeps one eye on the door and one on the loot...",
+        ]
+
+        self.hp = 11
+        self.max_hp = 11
+        self.attack_bonus = 3
+        self.armor_class = 12
+        self.base_xp = 50
+        self.monster_die_type = 6
+        self.num_damage_dice = 1
+        self.damage_modifier = 1
+        self.detection_range = 6
+        self.is_intelligent = True
+        self.loot_table = [
+            (iron_dagger, 0.3),
+            (lesser_healing_potion, 0.15),
+        ]
+
+
+class BanditArcher(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'BAR', 'Bandit Archer', (120, 140, 70))
+        self.ambient_messages = [
+            "{name} tests the draw on a worn shortbow...",
+            "{name} scans the road from a high perch...",
+            "{name} counts arrows with a frown...",
+        ]
+
+        self.hp = 16
+        self.max_hp = 16
+        self.attack_bonus = 3
+        self.armor_class = 13
+        self.base_xp = 100
+        self.monster_die_type = 4
+        self.num_damage_dice = 1
+        self.damage_modifier = 1
+        self.detection_range = 8
+        self.is_ranged = True
+        self.ranged_attack_bonus = 4
+        self.range = 5
+        self.ranged_die_type = 6
+        self.ranged_num_dice = 1
+        self.is_intelligent = True
+
+        self.can_kite = True
+        self.ideal_kiting_distance = 4
+        self.kiting_attack_threshold = 2
+
+        self.loot_table = [
+            (lesser_healing_potion, 0.2),
+        ]
+
+
+class Thug(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'THG', 'Thug', (110, 80, 80))
+        self.ambient_messages = [
+            "{name} cracks their knuckles one by one...",
+            "{name} leans on a studded club and stares you down...",
+            "{name} spits and mutters about pay...",
+        ]
+
+        self.hp = 32
+        self.max_hp = 32
+        self.attack_bonus = 4
+        self.armor_class = 11
+        self.kill_reputation = {"bandits": -1}
+        self.base_xp = 100
+        self.monster_die_type = 6
+        self.num_damage_dice = 1
+        self.damage_modifier = 2
+        self.detection_range = 6
+        self.is_intelligent = True
+        self.monster_abilities = [Multiattack(extra_attacks=1)]
+        self.loot_table = [
+            (steel_mace, 0.25),
+            (lesser_healing_potion, 0.2),
+        ]
+
+
+class BanditCaptain(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'BCP', 'Bandit Captain', (180, 40, 40))
+        self.ambient_messages = [
+            "{name} leans back in a stolen chair, boots on a stolen table...",
+            "{name} counts a purse of coin and smirks...",
+            "{name} polishes a rapier with a silk handkerchief...",
+        ]
+        self.dialogue_lines = [
+            "Nobody walks in here and walks out richer.",
+            "Boys! We have a customer!",
+            "The road is mine. So is everything on it.",
+        ]
+
+        self.hp = 65
+        self.max_hp = 65
+        self.attack_bonus = 5
+        self.armor_class = 15
+        self.kill_reputation = {"bandits": -10, "kingdom": 3, "merchants": 5}
+        self.world_scar_on_death = "bandit_fort_cleared"
+        self.base_xp = 800
+        self.monster_die_type = 6
+        self.num_damage_dice = 1
+        self.damage_modifier = 3
+        self.detection_range = 9
+        self.is_intelligent = True
+
+        self.monster_abilities = [
+            Multiattack(extra_attacks=1),
+            SummonReinforcements("Bandit", count=2, max_alive=4, cooldown=9),
+            CallToArms(radius=12, cooldown=30),
+        ]
+        self.loot_table = [
+            (greater_healing_potion, 0.75),
+            (steel_rapier, 0.6),
+            (studded_leather_armor, 0.4),
+        ]
+
+        self.saving_throw_proficiencies = {
+            "STR": False,
+            "DEX": True,
+            "CON": False,
             "INT": False,
             "WIS": True,
             "CHA": False,
