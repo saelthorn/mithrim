@@ -306,7 +306,7 @@ from world.world_map import ChunkBiome
 from core.fov import FOV
 from core.ui_sidebar import draw_sidebar
 from core.debug_menu import DebugMenu
-from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM
+from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
 from world.map import GameMap
 from world.dungeon_generator import generate_dungeon, room_interior_area
 from world.dungeon_themes import theme_for_entrance
@@ -780,7 +780,11 @@ class Game:
         self.minimap_surface = None
         self.world_map_view_surface = None  # cached stitched-tile world map, see ui_screens.render_world_map_screen()
         self.world_map_view_dirty = True    # forces a rebuild the first time the world map is opened
-        self.world_map_view_zoom = 1.0      # 1.0 = fit everything explored on screen; see handle_world_map_input()
+        self.world_map_view_zoom = WORLD_MAP_DEFAULT_ZOOM  # pixels per tile
+        self.world_map_view_origin = (0, 0)
+        self.world_map_cursor = (0, 0)
+        self.world_map_player = (0, 0)
+        self._saved_key_repeat = None
         self.minimap_rect = None
         self.minimap_needs_redraw = True # Flag to redraw minimap only when needed
 
@@ -6381,6 +6385,14 @@ class Game:
     
 
     def handle_events(self):
+        in_world_map = self.game_state == GameState.WORLD_MAP_VIEW
+        if in_world_map and self._saved_key_repeat is None:
+            self._saved_key_repeat = pygame.key.get_repeat()
+            pygame.key.set_repeat(100, 20)
+        elif not in_world_map and self._saved_key_repeat is not None:
+            pygame.key.set_repeat(*self._saved_key_repeat)
+            self._saved_key_repeat = None
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
@@ -6695,9 +6707,7 @@ class Game:
                             self.game_state = self._previous_game_state
                             self.message_log.add_message("Closing World Map.", (100, 200, 255))
                         else: # If not open, open it
-                            self.game_state = GameState.WORLD_MAP_VIEW
-                            self.world_map_view_dirty = True
-                            self.world_map_view_zoom = 1.0
+                            self.open_world_map()
                             self.message_log.add_message("Opening World Map...", (100, 200, 255))
                         return True # Consume event, don't process other game states
 
@@ -11149,22 +11159,86 @@ class Game:
     def render_world_map_screen(self):
         render_world_map_screen(self)
 
+    def open_world_map(self):
+        if self.game_state in (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN):
+            self._previous_game_state = self.game_state
+        self.game_state = GameState.WORLD_MAP_VIEW
+
+        if self._previous_game_state == GameState.OVERWORLD:
+            position = (self.player.x, self.player.y)
+        else:
+            position = self.overworld_player_pos or (OVERWORLD_CHUNK_WIDTH // 2, OVERWORLD_CHUNK_HEIGHT // 2)
+        self.world_map_player = chunk_local_to_world_position(self.overworld_chunk_coord, position)
+        self.world_map_cursor = self.world_map_player
+        self.world_map_view_zoom = WORLD_MAP_DEFAULT_ZOOM
+        self.world_map_view_dirty = True
+
     def handle_world_map_input(self, key):
-        """Zoom controls for the world map (M). +/- (and the numpad/=
-        equivalents) step in and out. Clamped here (not just when
-        ui_screens._build_explored_world_surface() computes the actual
-        scale) so world_map_view_zoom itself never drifts past the
-        visible range -- otherwise holding '-' past the floor keeps
-        shrinking the stored value with no visible effect, and it then
-        takes that many extra '+' presses just to get back to where the
-        display actually starts changing again."""
-        if key in (pygame.K_EQUALS, pygame.K_KP_PLUS, pygame.K_PLUS):
+        """Cursor movement (WASD/arrows, Shift for 10 tiles), travel
+        (Enter) and zoom (+/-) for the world map (M)."""
+        moves = {
+            pygame.K_w: (0, -1), pygame.K_UP: (0, -1),
+            pygame.K_s: (0, 1), pygame.K_DOWN: (0, 1),
+            pygame.K_a: (-1, 0), pygame.K_LEFT: (-1, 0),
+            pygame.K_d: (1, 0), pygame.K_RIGHT: (1, 0),
+        }
+        if key in moves:
+            step = 10 if pygame.key.get_mods() & pygame.KMOD_SHIFT else 1
+            dx, dy = moves[key]
+            x, y = self.world_map_cursor
+            self.world_map_cursor = (x + dx * step, y + dy * step)
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.travel_to_world_map_cursor()
+        elif key in (pygame.K_EQUALS, pygame.K_KP_PLUS, pygame.K_PLUS):
             self.world_map_view_zoom *= WORLD_MAP_ZOOM_STEP
-            self.world_map_view_dirty = True
         elif key in (pygame.K_MINUS, pygame.K_KP_MINUS):
             self.world_map_view_zoom /= WORLD_MAP_ZOOM_STEP
-            self.world_map_view_dirty = True
         self.world_map_view_zoom = max(WORLD_MAP_MIN_ZOOM, min(WORLD_MAP_MAX_ZOOM, self.world_map_view_zoom))
+
+    def _enemy_in_sight(self):
+        return any(
+            isinstance(entity, Monster) and entity.alive
+            and not isinstance(entity, (SummonedEntity, EscortCompanion))
+            and entity not in self.combat_companions
+            and entity.disposition == Disposition.AGGRESSIVE
+            and not (isinstance(entity, Mimic) and entity.disguised)
+            and self.fov.get_visibility_type(entity.x, entity.y) in ("player", "torch", "darkvision")
+            for entity in self.entities
+        )
+
+    def _world_map_travel_blocker(self):
+        if self._previous_game_state != GameState.OVERWORLD:
+            return "You can only travel from the overworld"
+        chunk_coord, (x, y) = world_position_to_chunk_local(self.world_map_cursor)
+        chunk = self.overworld_chunks.get(chunk_coord)
+        if chunk is None or (x, y) not in chunk["fov"].explored:
+            return "Unexplored"
+        if self.world_map_cursor == self.world_map_player:
+            return "You are here"
+        if not chunk["map"].is_walkable(x, y) or is_water_tile(chunk["map"].tiles[y][x]):
+            return "You can't stand there"
+        if any((e.x, e.y) == (x, y) and e.alive and e.blocks_movement for e in chunk["population"]):
+            return "Someone is standing there"
+        if self._enemy_in_sight():
+            return "Enemies in sight"
+        return None
+
+    def describe_world_map_cursor(self):
+        chunk_coord, (x, y) = world_position_to_chunk_local(self.world_map_cursor)
+        chunk = self.overworld_chunks.get(chunk_coord)
+        name = None
+        if chunk is not None and (x, y) in chunk["fov"].explored:
+            name = chunk["map"].tiles[y][x].name
+        status = self._world_map_travel_blocker() or "Enter to travel"
+        return f"{name}  -  {status}" if name else status
+
+    def travel_to_world_map_cursor(self):
+        if self.chunk_transition_phase or self._world_map_travel_blocker():
+            return
+        chunk_coord, local_pos = world_position_to_chunk_local(self.world_map_cursor)
+        self.game_state = GameState.OVERWORLD
+        self.message_log.add_message("You make your way there...", (150, 200, 255))
+        self._start_chunk_transition(chunk_coord, local_pos)
 
 
     def _draw_text(self, target_surface, font, text, color, x, y):

@@ -45,8 +45,9 @@ COLS         = 5    # inventory grid columns
 # ── World map biome colors ──────────────────────────────────────────────────
 _MAP_PLAYER    = (232, 200,  90)  # candlelit gold -- current-position marker
 
-WORLD_MAP_MIN_ZOOM = 0.2   # zoomed out further than "fit everything" just pads with border
-WORLD_MAP_MAX_ZOOM = 8.0   # zoomed in this far, individual tiles are chunky but readable
+WORLD_MAP_MIN_ZOOM = 1    # pixels per tile
+WORLD_MAP_MAX_ZOOM = 32
+WORLD_MAP_DEFAULT_ZOOM = 4
 
 
 # ── Font helpers ──────────────────────────────────────────────────────────────
@@ -788,30 +789,11 @@ def render_character_menu(game):
         _blit(surf, fSm, "None", _TEXT_DIM, col3_x, y3)
 
 
-def _build_explored_world_surface(game, size):
+def _build_explored_world_surface(game):
     """
-    Stitch every visited chunk's explored tiles into one Surface of
-    `size` -- the same explored-tiles-only idea game.py's draw_minimap()/
-    _rebuild_minimap_surface() already uses for the current chunk, just
-    spanning every chunk in game.overworld_chunks at once. Each chunk's
-    local tile positions are converted to global tile positions via
-    chunk_local_to_world_position(), so two adjacent chunks' explored
-    tiles land right next to each other -- that's what makes this read
-    as one continuous map instead of separate blocks.
-
-    game.world_map_view_zoom (see handle_world_map_input() in game.py)
-    scales this relative to "everything explored fits on screen" (1.0).
-    Above 1.0 the content no longer fits `size`, so the view is centered
-    on the player's current tile and clamped to stay within the explored
-    bounds rather than scrolling off into empty space.
-
-    This is the expensive part (one draw call per explored tile across
-    every visited chunk) -- render_world_map_screen() below caches the
-    result rather than calling this every frame.
+    Stitch every visited chunk's explored tiles into one Surface at one
+    pixel per tile. Returns (surface, world position of its top-left).
     """
-    out = pygame.Surface(size, pygame.SRCALPHA)
-    out.fill((0, 0, 0, 0))
-
     active_coord = getattr(game, "overworld_chunk_coord", None)
     active_fov = getattr(game, "fov", None)
 
@@ -828,62 +810,53 @@ def _build_explored_world_surface(game, size):
             tiles[chunk_local_to_world_position(chunk_coord, (local_x, local_y))] = color
 
     if not tiles:
-        return out
+        return None, (0, 0)
 
     xs = [x for x, _ in tiles]
     ys = [y for _, y in tiles]
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
-    span_x, span_y = max_x - min_x + 1, max_y - min_y + 1
+    min_x, min_y = min(xs), min(ys)
 
-    fit_scale = min(size[0] / span_x, size[1] / span_y)
-    zoom = max(WORLD_MAP_MIN_ZOOM, min(WORLD_MAP_MAX_ZOOM, getattr(game, "world_map_view_zoom", 1.0)))
-    tile_px = max(1, round(fit_scale * zoom))
-
-    content_w, content_h = span_x * tile_px, span_y * tile_px
-
-    player = getattr(game, "player", None)
-    if active_coord is not None and player is not None:
-        focus_world_x, focus_world_y = chunk_local_to_world_position(active_coord, (player.x, player.y))
-    else:
-        focus_world_x, focus_world_y = (min_x + max_x) // 2, (min_y + max_y) // 2
-    focus_content_x = (focus_world_x - min_x) * tile_px + tile_px // 2
-    focus_content_y = (focus_world_y - min_y) * tile_px + tile_px // 2
-
-    def _view_offset(focus, content_span, panel_span):
-        if content_span <= panel_span:
-            return -((panel_span - content_span) // 2)  # negative -> pads/centers smaller content
-        return max(0, min(focus - panel_span // 2, content_span - panel_span))
-
-    view_offset_x = _view_offset(focus_content_x, content_w, size[0])
-    view_offset_y = _view_offset(focus_content_y, content_h, size[1])
-
+    out = pygame.Surface((max(xs) - min_x + 1, max(ys) - min_y + 1), pygame.SRCALPHA)
     for (world_x, world_y), color in tiles.items():
-        out.fill(color, (
-            (world_x - min_x) * tile_px - view_offset_x,
-            (world_y - min_y) * tile_px - view_offset_y,
-            tile_px, tile_px,
-        ))
+        out.set_at((world_x - min_x, world_y - min_y), color)
 
-    if active_coord is not None and player is not None:
-        marker = max(tile_px * 2, 5)
-        px = focus_content_x - view_offset_x
-        py = focus_content_y - view_offset_y
-        pygame.draw.rect(out, _MAP_PLAYER, (px - marker // 2, py - marker // 2, marker, marker), max(1, marker // 4))
+    return out, (min_x, min_y)
+
+
+def _draw_world_view(game, size):
+    out = pygame.Surface(size, pygame.SRCALPHA)
+    tile_px = max(WORLD_MAP_MIN_ZOOM, min(WORLD_MAP_MAX_ZOOM, round(game.world_map_view_zoom)))
+    cursor_x, cursor_y = game.world_map_cursor
+    center_x, center_y = size[0] // 2 - tile_px // 2, size[1] // 2 - tile_px // 2
+
+    def _to_view(world_x, world_y):
+        return center_x + (world_x - cursor_x) * tile_px, center_y + (world_y - cursor_y) * tile_px
+
+    base = game.world_map_view_surface
+    if base is not None:
+        origin_x, origin_y = game.world_map_view_origin
+        cols, rows = size[0] // tile_px + 3, size[1] // tile_px + 3
+        visible = pygame.Rect(cursor_x - origin_x - cols // 2, cursor_y - origin_y - rows // 2, cols, rows)
+        visible = visible.clip(base.get_rect())
+        if visible.width and visible.height:
+            scaled = pygame.transform.scale(base.subsurface(visible), (visible.width * tile_px, visible.height * tile_px))
+            out.blit(scaled, _to_view(visible.x + origin_x, visible.y + origin_y))
+
+    marker = max(tile_px * 2, 5)
+    player_x, player_y = _to_view(*game.world_map_player)
+    pygame.draw.rect(out, _MAP_PLAYER, (player_x + tile_px // 2 - marker // 2, player_y + tile_px // 2 - marker // 2, marker, marker), max(1, marker // 4))
+
+    box = max(tile_px + 4, 9)
+    pygame.draw.rect(out, _TEXT_BRIGHT, (center_x + tile_px // 2 - box // 2, center_y + tile_px // 2 - box // 2, box, box), 2)
 
     return out
 
 
 def render_world_map_screen(game):
     """
-    Full-screen world map (GameState.WORLD_MAP_VIEW, toggled with M) --
-    see _build_explored_world_surface() above for the actual stitching.
-
-    The stitched image is cached on game.world_map_view_surface and only
-    rebuilt when game.world_map_view_dirty is set (by the M key handler
-    and handle_world_map_input()'s zoom controls in game.py) -- nothing
-    else can change while this screen is open, since next_turn()
-    early-returns for GameState.WORLD_MAP_VIEW.
+    Full-screen world map (GameState.WORLD_MAP_VIEW, toggled with M),
+    centred on the movable cursor. The stitched tiles are cached and only
+    rebuilt when game.world_map_view_dirty is set.
     """
     surf = game.inventory_ui_surface
     surf.fill((0, 0, 0, 0))
@@ -903,15 +876,13 @@ def render_world_map_screen(game):
     if not chunks:
         _blit_center(surf, fSm, "Nothing charted yet.", _TEXT_DIM, SW // 2, content_rect.centery)
     else:
-        cache_size = (content_rect.width - 8, content_rect.height - 8)
-        cached = getattr(game, "world_map_view_surface", None)
-        if cached is None or cached.get_size() != cache_size or getattr(game, "world_map_view_dirty", True):
-            cached = _build_explored_world_surface(game, cache_size)
-            game.world_map_view_surface = cached
+        if game.world_map_view_dirty:
+            game.world_map_view_surface, game.world_map_view_origin = _build_explored_world_surface(game)
             game.world_map_view_dirty = False
-        surf.blit(cached, (content_rect.x + 4, content_rect.y + 4))
+        view = _draw_world_view(game, (content_rect.width - 8, content_rect.height - 8))
+        surf.blit(view, (content_rect.x + 4, content_rect.y + 4))
 
-    status_y = content_rect.bottom + 20
+    status_y = content_rect.bottom + 6
     world_map = getattr(game, "world_map", None)
     player_coord = getattr(game, "overworld_chunk_coord", None)
     if world_map is not None and player_coord is not None and player_coord in chunks:
@@ -921,5 +892,8 @@ def render_world_map_screen(game):
             biome_label = "Sea" if chunk_biome is ChunkBiome.OCEAN else chunk_biome.value.title()
             _blit_center(surf, fSm, f"You stand in the {region} ({biome_label})", _TEXT_BRIGHT, SW // 2, status_y)
 
-    hint = fSm.render("M  close   |   +/-  zoom", True, _TEXT_DIM)
+    if chunks:
+        _blit_center(surf, fSm, game.describe_world_map_cursor(), _TEXT_NORMAL, SW // 2, status_y + 20)
+
+    hint = fSm.render("M  close   |   WASD / arrows  move (Shift x10)   |   Enter  travel   |   +/-  zoom", True, _TEXT_DIM)
     surf.blit(hint, (SW // 2 - hint.get_width() // 2, SH - PAD - hint.get_height()))

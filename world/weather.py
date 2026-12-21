@@ -25,7 +25,14 @@ WEATHER_MESSAGES = {
     "storm": "The wind rises as a storm rolls in.",
 }
 CLEAR_SPELL_SCALE = {"swamp": 0.6, "forest": 0.8}
-SHELTER_TILE_NAMES = {"Witch Hut", "Cabin", "Tavern", "Shop", "House"}
+SHELTER_TILE_NAMES = {
+    "Floor", "Tavern Floor", "Tavern Kitchen Floor", "Door", "Wood Plank", "Ladder",
+    "Table", "Chair", "Bed", "Shelf", "Shelf Two", "Shelf Three", "Fireplace", "Forge", "Anvil",
+    "Bar Counter", "Bar Counter Two", "Bar Counter Three", "Bar Counter Four",
+    "Bar Counter Five", "Bar Counter Six", "Tavern Crate", "Tavern Barrel", "Tavern Barrel Two",
+    "Tavern Cobweb", "Cobweb", "Rubble", "Bones", "Altar", "Dungeon Pillar", "Dungeon Entrance",
+    "Campfire", "Fence Gate", "Sail", "Sail Left", "Sail Right", "Tree", "Giant Tree", "Lone Tree"
+}
 
 MAX_DROPS_PER_PIXEL = 1 / 1400
 OVERCAST_TINT = (165, 175, 200)
