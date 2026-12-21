@@ -365,7 +365,7 @@ from entities.companions import (
     CombatCompanion, CompanionStance, CompanionClass, CompanionMood,
     FIGHTER, RANGER, ROGUE, WIZARD, CLERIC, RACE_CLASS_VISUALS,
 )
-from core.abilities import SummonAnimalCompanion, SecondWind, PowerAttack, CunningActionDash, Evasion, FireBolt, MistyStep, MageHand, ActionSurge, sync_weapon_techniques
+from core.abilities import SummonAnimalCompanion, SecondWind, PowerAttack, CunningActionDash, Evasion, FireBolt, MistyStep, MageHand, ActionSurge
 from core.message_log import MessageBox
 from core.status_effects import (
     ParryBuff, PowerAttackBuff, DivineStrikeBuff, CunningActionDashBuff, EvasionBuff, Hidden, BlessingOfStrength, CurseOfWeakness, 
@@ -6045,7 +6045,10 @@ class Game:
 
         # Process status effects for the entity that just completed its turn (or was about to)
         if current_acting_entity:
-            current_acting_entity.process_status_effects(self)
+            if getattr(current_acting_entity, "effects_processed", False):
+                current_acting_entity.effects_processed = False
+            else:
+                current_acting_entity.process_status_effects(self)
             if current_acting_entity == self.player:
                 self.player.update_hunger(self)  # Decrease hunger each turn
                 self.player.update_sanity(self)  # Update sanity (torch/darkness effect)
@@ -7199,8 +7202,10 @@ class Game:
 
 
                     # For abilities:
-                    if pygame.K_1 <= event.key <= pygame.K_9:
+                    if pygame.K_1 <= event.key <= pygame.K_6:
                         ability_index = event.key - pygame.K_1
+                        if event.mod & pygame.KMOD_CTRL:
+                            ability_index += 6
                         if 0 <= ability_index < len(abilities_list):
                             ability_to_use = abilities_list[ability_index]
                             if self.game_state == GameState.DUNGEON or self.game_state == GameState.OVERWORLD:
@@ -7628,7 +7633,7 @@ class Game:
 
     def handle_inventory_input(self, key):
         """Handles input when in the inventory screen."""
-        if pygame.K_1 <= key <= pygame.K_9:
+        if pygame.K_1 <= key <= pygame.K_6:
             item_index = key - pygame.K_1
             if 0 <= item_index < len(self.player.inventory.items):
                 self.selected_inventory_item = self.player.inventory.items[item_index]
@@ -8688,8 +8693,6 @@ class Game:
         self.fps = self.clock.get_fps()  # Get the current FPS
         self.stories.update(dt)
         self.weather_system.update(frame_ms / 1000.0)
-        if getattr(self, "player", None):
-            sync_weapon_techniques(self.player)
 
         # self._torch_flicker_frame += 1
         # if self._torch_flicker_frame % 12 == 0:

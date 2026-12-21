@@ -132,6 +132,14 @@ def _quick_slot(surface, font_key, font_label,
     surface.blit(ns, (x + 4, y + h - font_label.get_linesize() - 4))
 
 
+def _hotkey_label(index: int) -> str:
+    if index < 6:
+        return str(index + 1)
+    if index < 12:
+        return f"Ctrl+{index - 5}"
+    return "-"
+
+
 def _ability_row(surface, font_key, font_label,
                  x: int, y: int, w: int,
                  index: int, ability) -> int:
@@ -145,7 +153,7 @@ def _ability_row(surface, font_key, font_label,
 
     # hotkey badge
     badge_color = _CYAN if ready else _ORANGE
-    badge_text  = str(index + 1)
+    badge_text  = _hotkey_label(index)
     bs = font_key.render(badge_text, True, badge_color)
     bw = bs.get_width() + 8
     pygame.draw.rect(surface, (30, 30, 40), (x, y, bw, h), border_radius=3)

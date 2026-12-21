@@ -52,8 +52,8 @@ class DebugMenu:
     def _handle_key(self, key):
         if key == pygame.K_ESCAPE:
             self.is_open = False
-        elif key in (pygame.K_LEFT, pygame.K_RIGHT):
-            self.tab = (self.tab + (1 if key == pygame.K_RIGHT else -1)) % len(TABS)
+        elif key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d):
+            self.tab = (self.tab + (1 if key == pygame.K_RIGHT or key == pygame.K_d else -1)) % len(TABS)
             self.selected = 0
             self.path = []
             self._refresh()
@@ -61,8 +61,8 @@ class DebugMenu:
             folder = self.path.pop()
             self._refresh()
             self.selected = [label for label, _ in self.entries].index(f"{folder} >")
-        elif key in (pygame.K_UP, pygame.K_DOWN):
-            self.selected = (self.selected + (1 if key == pygame.K_DOWN else -1)) % len(self.entries)
+        elif key in (pygame.K_UP, pygame.K_DOWN, pygame.K_w, pygame.K_s):
+            self.selected = (self.selected + (1 if key == pygame.K_DOWN or key == pygame.K_s else -1)) % len(self.entries)
         elif key == pygame.K_PAGEUP:
             self.selected = max(0, self.selected - VISIBLE_ROWS)
         elif key == pygame.K_PAGEDOWN:

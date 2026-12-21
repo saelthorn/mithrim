@@ -9,7 +9,7 @@ from core.status_effects import (
 )
 from core.game import GameState
 from entities.monster import Monster, Mimic, Disposition
-from entities.summons import MageHandEntity, Imp, Celestial, SpiritualWeaponEntity, AnimalCompanion
+from entities.summons import MageHandEntity, Imp, Celestial, SpiritualWeaponEntity, AnimalCompanion, SummonedEntity, EscortCompanion
 from entities.base_entity import NPC
 from core.floating_text import FloatingText
 
@@ -3103,6 +3103,14 @@ class WeaponTechnique(Ability):
             return False
         return self.can_use(user, game_instance)
 
+    def is_enemy(self, game_instance, entity):
+        return (
+            isinstance(entity, Monster) and entity.alive
+            and not isinstance(entity, (SummonedEntity, EscortCompanion))
+            and entity not in game_instance.combat_companions
+            and not (isinstance(entity, Mimic) and entity.disguised)
+        )
+
     def commit(self, user, game_instance):
         self.current_cooldown = self.cooldown
         game_instance.message_log.add_message(f"{user.name} uses {self.name}!", (100, 255, 255))
@@ -3113,13 +3121,14 @@ class WeaponTechnique(Ability):
 
         targets = [
             entity for entity in game_instance.entities
-            if isinstance(entity, Monster) and entity.alive
+            if self.is_enemy(game_instance, entity)
             and max(abs(entity.x - user.x), abs(entity.y - user.y)) <= 1
         ]
         if not targets:
             game_instance.message_log.add_message(f"No adjacent enemy for {self.name}.", (255, 150, 0))
             return False
 
+        targets.sort(key=lambda entity: entity.disposition != Disposition.AGGRESSIVE)
         game_instance.game_state = GameState.TARGETING
         game_instance.ability_in_use = self
         game_instance.targeting_ability_range = self.range
@@ -3129,7 +3138,7 @@ class WeaponTechnique(Ability):
 
     def execute_on_target(self, user, game_instance, target_x, target_y):
         target = game_instance.get_target_at(target_x, target_y)
-        if not isinstance(target, Monster) or not target.alive:
+        if not self.is_enemy(game_instance, target):
             game_instance.message_log.add_message(f"{self.name} requires a monster target.", (255, 150, 0))
             return False
         if not self.is_valid_target(game_instance, target):
@@ -3155,6 +3164,7 @@ class Feint(WeaponTechnique):
         self.is_bonus_action = True
 
     def strike(self, user, game_instance, target, weapon):
+        target.provoke(game_instance)
         modifier = user.get_ability_modifier(user.dexterity) + user.proficiency_bonus
         d20_roll = random.randint(1, 20)
         total = d20_roll + modifier
@@ -3192,7 +3202,7 @@ class Cleave(WeaponTechnique):
         targets = [target]
         for x, y in tiles:
             other = game_instance.get_target_at(x, y)
-            if isinstance(other, Monster) and other.disposition == Disposition.AGGRESSIVE and other not in targets:
+            if self.is_enemy(game_instance, other) and other.disposition == Disposition.AGGRESSIVE and other not in targets:
                 targets.append(other)
 
         for index, enemy in enumerate(targets):
@@ -3265,6 +3275,8 @@ class ExploitOpening(WeaponTechnique):
 
 
 class PinningShot(ArrowShot):
+    categories = ("Bow",)
+
     def __init__(self):
         super().__init__()
         self.name = "Pinning Shot"
@@ -3290,28 +3302,10 @@ class PinningShot(ArrowShot):
 
 
 WEAPON_TECHNIQUES = {
-    "feint": (Feint, Feint.categories),
-    "cleave": (Cleave, Cleave.categories),
-    "sundering_strike": (SunderingStrike, SunderingStrike.categories),
-    "brace": (Brace, Brace.categories),
-    "exploit_opening": (ExploitOpening, ExploitOpening.categories),
-    "pinning_shot": (PinningShot, ("Bow",)),
+    "Feint": Feint,
+    "Cleave": Cleave,
+    "Sundering Strike": SunderingStrike,
+    "Brace": Brace,
+    "Exploit Opening": ExploitOpening,
+    "Pinning Shot": PinningShot,
 }
-
-
-def sync_weapon_techniques(user):
-    equipped = {
-        getattr(item, "category", None)
-        for item in (getattr(user, "equipped_weapon", None), user.equipped_off_hand) if item
-    }
-    if not hasattr(user, "technique_cache"):
-        user.technique_cache = {}
-
-    for key, (technique_class, categories) in WEAPON_TECHNIQUES.items():
-        if not equipped.intersection(categories):
-            user.abilities.pop(key, None)
-        elif key not in user.abilities:
-            technique = user.technique_cache.setdefault(key, technique_class())
-            if hasattr(technique, "scale_with_level"):
-                technique.scale_with_level(user.level)
-            user.abilities[key] = technique

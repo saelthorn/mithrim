@@ -38,7 +38,7 @@ from core.abilities import (
     Parry, SecondWind, SpiritualWeapon, DivineStrike, HealingWord, SummonCelestial, PowerAttack, CunningActionDash, 
     Evasion, FireBolt, MistyStep, SpotTrapsAbility, DisarmTrapsAbility, DetectMagic, MageHand, Fireball, RayOfFrost, 
     ActionSurge, CunningActionHide, ThrowKnife, Guard, SummonImp, PreciseStrike, PrepTime, CureWounds, SacredFlame,
-    MagicMissile, ArrowShot, Multishot, SummonAnimalCompanion, HunterMark
+    MagicMissile, ArrowShot, Multishot, SummonAnimalCompanion, HunterMark, WEAPON_TECHNIQUES
 )
 
 from core.status_effects import (
@@ -212,6 +212,7 @@ class Player: # This is our base class for playable characters
 
         # --- Abilities (Base abilities, subclasses will add/override) ---
         self.abilities = {} 
+        self.technique_cache = {}
 
         # Initialize abilities scaling for level 1
         for ability in self.abilities.values():
@@ -544,6 +545,8 @@ class Player: # This is our base class for playable characters
         print(f"Updated Attack Power: {self.attack_power}")  # Debugging output
         print(f"Updated Attack Bonus: {self.attack_bonus}")  # Debugging output
         print(f"Updated Spell Bonus: {self.spell_bonus}")  # Debugging output
+
+        self.update_weapon_techniques()
 
 
     def get_saving_throw_bonus(self, ability_name):
@@ -1369,6 +1372,7 @@ class Player: # This is our base class for playable characters
         return False
     
     def update_throw_knife_ability(self):
+        self.update_weapon_techniques()
         if self.has_throwing_knife():
             if "Throwing Knife" not in self.abilities:
                 # Insert "Throwing Knife" at index 4 (5th position) in the ability dict
@@ -1381,6 +1385,22 @@ class Player: # This is our base class for playable characters
                 self.abilities = dict(items)
         else:
             self.abilities.pop("Throwing Knife", None)
+
+    def update_weapon_techniques(self):
+        equipped = {
+            getattr(item, "category", None)
+            for item in (self.equipped_weapon, self.equipped_off_hand) if item
+        }
+        for name, technique_class in WEAPON_TECHNIQUES.items():
+            if not equipped.intersection(technique_class.categories):
+                self.abilities.pop(name, None)
+            elif name not in self.abilities:
+                if name not in self.technique_cache:
+                    self.technique_cache[name] = technique_class()
+                technique = self.technique_cache[name]
+                if hasattr(technique, 'scale_with_level'):
+                    technique.scale_with_level(self.level)
+                self.abilities[name] = technique
 
     def update_arrow_shot_ability(self):
         if self.has_bow_equipped() and self.has_arrows():
@@ -2073,6 +2093,7 @@ class Player: # This is our base class for playable characters
 
     def _scale_all_abilities(self):
         """Scale all abilities based on current player level."""
+        self.update_weapon_techniques()
         for ability in self.abilities.values():
             if hasattr(ability, 'scale_with_level'):
                 ability.scale_with_level(self.level)

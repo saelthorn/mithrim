@@ -1646,6 +1646,7 @@ class Monster:
             return
 
         self.process_status_effects(game)
+        self.effects_processed = True
         if not self.alive:
             return
 
