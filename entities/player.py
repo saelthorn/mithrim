@@ -98,6 +98,7 @@ class Player: # This is our base class for playable characters
 
         # Player-specific attributes
         self.level = 6
+        self.god_mode = False
         self.current_xp = 14000  # Cumulative XP (player starts at level 1)
         self.xp_to_next_level = XP_PROGRESSION.get(self.level + 1, float('inf'))  # XP needed for next level
 
@@ -229,6 +230,8 @@ class Player: # This is our base class for playable characters
 
     def update_hunger(self, game_instance):
         """Decrease hunger every 2 turns."""
+        if self.god_mode:
+            return
         self.turns_since_last_hunger_decrease += 1
         if self.turns_since_last_hunger_decrease >= 10:  # Decrease hunger every 10 turns
             if self.hunger > 0:
@@ -641,6 +644,9 @@ class Player: # This is our base class for playable characters
             self.level_up(game_instance)
 
     def take_damage(self, amount, game_instance, damage_type=None, attacker=None, critical=False): 
+        if self.god_mode:
+            return 0
+
         damage_taken = amount
         
         # NEW: Apply damage resistance

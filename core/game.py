@@ -305,6 +305,7 @@ from world.world_map import ChunkBiome
 
 from core.fov import FOV
 from core.ui_sidebar import draw_sidebar
+from core.debug_menu import DebugMenu
 from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM
 from world.map import GameMap
 from world.dungeon_generator import generate_dungeon, room_interior_area
@@ -736,6 +737,7 @@ class Game:
         self.moves_per_minute = 6
 
         self.stories = StorySystems(self)
+        self.debug_menu = DebugMenu(self)
         self.world_encounter_scenarios = self._load_world_encounter_scenarios()
 
         # Each world-encounter scenario carries its own bystander preset as
@@ -6410,6 +6412,9 @@ class Game:
                 self._recalculate_dimensions()
                 self.render()            
 
+            if self.debug_menu.handle_event(event):
+                continue
+
             # NEW: Handle mouse wheel scrolling for message log and game zoom
             if event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
                 if event.type == pygame.MOUSEBUTTONDOWN:
@@ -6423,7 +6428,7 @@ class Game:
                     pos = pygame.mouse.get_pos()
                     wheel_delta = event.y
 
-                message_log_hit = self.message_log.rect.collidepoint(pos)
+                message_log_hit = self._is_message_log_visible() and self.message_log.rect.collidepoint(pos)
                 game_area_hit = (0 <= pos[0] < config.GAME_AREA_WIDTH and
                                  0 <= pos[1] < config.SCREEN_HEIGHT)
 
@@ -8980,6 +8985,13 @@ class Game:
         self.dirty_rects.append(rect)
 
 
+    def _is_inventory_or_character_menu_open(self):
+        return self.game_state in [GameState.INVENTORY, GameState.INVENTORY_MENU, GameState.CHARACTER_MENU]
+
+    def _is_message_log_visible(self):
+        hidden_states = [GameState.CHARACTER_CREATION, GameState.CLASS_SELECTION, GameState.WORLD_MAP_VIEW]
+        return self.game_state not in hidden_states and not self._is_inventory_or_character_menu_open()
+
     def render(self):
         """Main render method - draws everything"""
         # Clear the entire screen at the start of each frame
@@ -9143,7 +9155,7 @@ class Game:
                 self.draw_minimap() # This method now draws directly to self.screen
 
         # Message log is also drawn directly to screen
-        if self.game_state not in [GameState.CHARACTER_CREATION, GameState.CLASS_SELECTION, GameState.WORLD_MAP_VIEW]:
+        if self._is_message_log_visible():
             self.message_log.render(self.screen)
 
         # Overworld chunk transition overlay — plain black fade drawn over everything
@@ -9228,7 +9240,7 @@ class Game:
         # CLASS_SELECTION (and briefly again after a death-screen reset), and
         # the clock would otherwise read as meaningless "Day 0, 00:00" noise
         # before the player has actually been spawned into the world.
-        if self.player is not None:
+        if self.player is not None and not self._is_inventory_or_character_menu_open():
             clock = self.stories.world_time.clock
             time_text = (
                 f"Day {clock.day}, {clock.hour_of_day:02d}:{clock.minute_of_hour:02d} "
@@ -9236,6 +9248,8 @@ class Game:
             )
             time_surface = self.fps_font.render(time_text, True, (230, 210, 160))  # Warm parchment color
             self.screen.blit(time_surface, (10, 30))
+
+        self.debug_menu.draw(self.screen)
 
         
         # --- Final Display Update ---

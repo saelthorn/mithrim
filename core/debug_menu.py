@@ -1,0 +1,257 @@
+import inspect
+
+import pygame
+
+from core.game import GameState
+from entities import monster as monsters
+from entities.player import XP_PROGRESSION
+from items import items
+from world.world_time import TimeUnit
+
+PLAYABLE_STATES = (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
+SPAWN_STATES = (GameState.DUNGEON, GameState.OVERWORLD)
+TABS = ("Time", "Player", "Items", "Monsters")
+VISIBLE_ROWS = 14
+
+
+class DebugMenu:
+    """F12 cheat menu for testing."""
+
+    def __init__(self, game):
+        self.game = game
+        self.is_open = False
+        self.tab = 0
+        self.selected = 0
+        self.entries = []
+        self.path = []
+        self.font = pygame.font.SysFont("consolas", 16)
+
+    # -- input --------------------------------------------------------------
+
+    def handle_event(self, event):
+        """Returns True if the menu consumed the event."""
+        if self.game.game_state not in PLAYABLE_STATES:
+            self.is_open = False
+            return False
+
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_F12:
+            self.is_open = not self.is_open
+            self._refresh()
+            return True
+
+        if not self.is_open:
+            return False
+
+        if event.type == pygame.KEYDOWN:
+            self._handle_key(event.key)
+            return True
+
+        return event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEWHEEL)
+
+    def _handle_key(self, key):
+        if key == pygame.K_ESCAPE:
+            self.is_open = False
+        elif key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.tab = (self.tab + (1 if key == pygame.K_RIGHT else -1)) % len(TABS)
+            self.selected = 0
+            self.path = []
+            self._refresh()
+        elif key == pygame.K_BACKSPACE and self.path:
+            folder = self.path.pop()
+            self._refresh()
+            self.selected = [label for label, _ in self.entries].index(f"{folder} >")
+        elif key in (pygame.K_UP, pygame.K_DOWN):
+            self.selected = (self.selected + (1 if key == pygame.K_DOWN else -1)) % len(self.entries)
+        elif key == pygame.K_PAGEUP:
+            self.selected = max(0, self.selected - VISIBLE_ROWS)
+        elif key == pygame.K_PAGEDOWN:
+            self.selected = min(len(self.entries) - 1, self.selected + VISIBLE_ROWS)
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.entries[self.selected][1]()
+
+    def _log(self, text):
+        self.game.message_log.add_message(f"Debug: {text}", (150, 220, 255))
+
+    # -- entries ------------------------------------------------------------
+
+    def _refresh(self):
+        builders = (self._time_entries, self._player_entries, self._item_entries, self._monster_entries)
+        self.entries = builders[self.tab]()
+
+    def _time_entries(self):
+        entries = [(f"Advance {hours}h", lambda h=hours: self._advance_time(h * 60)) for hours in (1, 6, 24)]
+        for label, hour in (("dawn", 6), ("noon", 12), ("dusk", 18), ("midnight", 0)):
+            entries.append((f"Skip to {label} ({hour:02d}:00)", lambda h=hour: self._skip_to(h)))
+        return entries
+
+    def _player_entries(self):
+        return [
+            (f"God mode: {'ON' if self.game.player.god_mode else 'OFF'}", self._toggle_god_mode),
+            ("Level up", lambda: self._level_up(1)),
+            ("Level up x5", lambda: self._level_up(5)),
+            ("Full heal", self._full_heal),
+            ("Fill hunger", self._fill_hunger),
+            ("Add 100 gold", self._add_gold),
+        ]
+
+    def _item_entries(self):
+        node = self._item_tree()
+        for folder in self.path:
+            node = node[folder]
+        return [
+            (f"{key} >", lambda k=key: self._open_folder(k)) if isinstance(value, dict)
+            else (key, lambda t=value: self._give_item(t))
+            for key, value in sorted(node.items())
+        ]
+
+    def _item_tree(self):
+        tree = {}
+        for item in [*vars(items).values(), *items.BOOKS.values()]:
+            if not isinstance(item, items.Item):
+                continue
+            if isinstance(item, (items.Chest, items.IndoorChest, items.OutdoorChest)):
+                continue
+            node = tree
+            for folder in self._item_folders(item):
+                node = node.setdefault(folder, {})
+            node[item.name] = item
+        return tree
+
+    def _item_folders(self, item):
+        if isinstance(item, items.Weapon):
+            category = next(
+                (name for name, names in items.WEAPON_CATEGORIES.items() if item.name in names), "Other"
+            )
+            return ("Weapons", category)
+        if isinstance(item, items.Armor):
+            return ("Armor", "Body")
+        if isinstance(item, items.Helmet):
+            return ("Armor", "Helmets")
+        if isinstance(item, items.Boots):
+            return ("Armor", "Boots")
+        if item.name in items.ARMOR_CATEGORIES["Shield"]:
+            return ("Armor", "Shields")
+        folders = {
+            items.OffHand: "Off-hand", items.Accessory: "Accessories", items.FocusItem: "Focus items",
+            items.Potion: "Potions", items.Food: "Food", items.Tools: "Tools",
+            items.Junk: "Junk", items.Book: "Books",
+        }
+        return (folders.get(type(item), "Misc"),)
+
+    def _monster_entries(self):
+        classes = [
+            cls for name, cls in inspect.getmembers(monsters, inspect.isclass)
+            if issubclass(cls, monsters.Monster)
+            and list(inspect.signature(cls).parameters) == ["x", "y"]
+        ]
+        return [(cls.__name__, lambda c=cls: self._spawn_monster(c)) for cls in classes]
+
+    # -- actions ------------------------------------------------------------
+
+    def _open_folder(self, folder):
+        self.path.append(folder)
+        self.selected = 0
+        self._refresh()
+
+    def _toggle_god_mode(self):
+        player = self.game.player
+        player.god_mode = not player.god_mode
+        if player.god_mode:
+            player.hp = player.max_hp
+        self._refresh()
+        self._log(f"god mode {'ON' if player.god_mode else 'OFF'}.")
+
+    def _advance_time(self, minutes):
+        self.game.stories.world_time.advance(minutes, TimeUnit.MINUTE)
+        self.game.update_fov()
+        self._log("time advanced.")
+
+    def _skip_to(self, hour):
+        clock = self.game.stories.world_time.clock
+        now = clock.hour_of_day * 60 + clock.minute_of_hour
+        self._advance_time((hour * 60 - now) % 1440 or 1440)
+
+    def _level_up(self, levels):
+        player = self.game.player
+        for _ in range(min(levels, 20 - player.level)):
+            player.level_up(self.game)
+            player.current_xp = max(player.current_xp, XP_PROGRESSION[player.level])
+        self._log(f"level is now {player.level}.")
+
+    def _full_heal(self):
+        self.game.player.hp = self.game.player.max_hp
+        self._log("HP restored.")
+
+    def _fill_hunger(self):
+        self.game.player.hunger = 100
+        self._log("hunger filled.")
+
+    def _add_gold(self):
+        self.game.player.add_money(gold=100)
+        self._log("added 100 gold.")
+
+    def _give_item(self, template):
+        player = self.game.player
+        item = items.clone_item(template, count=10 if template.name == "Arrow" else 1)
+        if not player.inventory.add_item(item):
+            self._log("inventory is full.")
+            return
+        player.update_throw_knife_ability()
+        player.update_arrow_shot_ability()
+        player.update_spellbook_abilities()
+        player.update_thieves_tools_ability()
+        player.update_guard_ability()
+        player.update_holy_symbol_abilities()
+        self._log(f"added {template.name}.")
+
+    def _spawn_monster(self, monster_class):
+        game = self.game
+        if game.game_state not in SPAWN_STATES:
+            self._log("monsters only spawn in dungeons or the overworld.")
+            return
+        taken = {(entity.x, entity.y) for entity in game.entities if entity.alive}
+        x, y = game._find_open_tile_near_player(taken)
+        if (x, y) == (game.player.x, game.player.y):
+            self._log("no open tile nearby.")
+            return
+        monster = monster_class(x, y)
+        monster.roll_initiative()
+        game.entities.append(monster)
+        game.turn_order.append(monster)
+        game._resort_turn_order_preserving_current()
+        game.update_fov()
+        self._log(f"spawned {monster.name}.")
+
+    # -- rendering ----------------------------------------------------------
+
+    def draw(self, screen):
+        if not self.is_open or self.game.game_state not in PLAYABLE_STATES:
+            return
+
+        line = self.font.get_linesize() + 4
+        panel = pygame.Rect(0, 0, 460, line * (VISIBLE_ROWS + 4))
+        panel.center = screen.get_rect().center
+        pygame.draw.rect(screen, (18, 14, 18), panel)
+        pygame.draw.rect(screen, (78, 64, 68), panel, 2)
+
+        def text(value, x, y, color=(220, 220, 220)):
+            surface = self.font.render(value, True, color)
+            screen.blit(surface, (x, y))
+            return surface.get_width()
+
+        x = panel.x + 16
+        for index, name in enumerate(TABS):
+            color = (255, 215, 0) if index == self.tab else (130, 130, 140)
+            x += text(name, x, panel.y + 10, color) + 24
+
+        start = max(0, min(self.selected - VISIBLE_ROWS // 2, len(self.entries) - VISIBLE_ROWS))
+        text(" > ".join(self.path), panel.x + 16, panel.y + 10 + line, (130, 130, 140))
+
+        y = panel.y + 10 + line * 2
+        for index in range(start, min(start + VISIBLE_ROWS, len(self.entries))):
+            if index == self.selected:
+                pygame.draw.rect(screen, (52, 32, 36), (panel.x + 8, y - 2, panel.width - 16, line))
+            text(self.entries[index][0], panel.x + 16, y)
+            y += line
+
+        text("Enter: select  Backspace: back  Esc: close", panel.x + 16, panel.bottom - line, (130, 130, 140))
