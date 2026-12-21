@@ -3,8 +3,12 @@ import random
 from world.tile import floor, MimicTile, TrapTile, PrisonDoorTile
 
 from core.status_effects import DivineStrikeBuff, PowerAttackBuff, EvasionBuff, PreciseStrikeBuff, Prepared, FleetFooted, AppliedToxins, HunterMarkBuff
+from core.status_effects import (
+    Restrained, Frightened, Poisoned, Burning, AcidBurned, Sundered, OffBalance, Pinned, Braced,
+    get_effect, apply_to_monster
+)
 from core.game import GameState
-from entities.monster import Monster, Mimic
+from entities.monster import Monster, Mimic, Disposition
 from entities.summons import MageHandEntity, Imp, Celestial, SpiritualWeaponEntity, AnimalCompanion
 from entities.base_entity import NPC
 from core.floating_text import FloatingText
@@ -352,6 +356,7 @@ class ArrowShot(Ability):
         super().__init__("Arrow Shot", "Shoot an arrow at a foe.", cost=0, cooldown=2)
         self.range = 6  # Range in tiles
         self.damage_dice = 1  # 1d6
+        self.accuracy_modifier = 0
         self.is_bonus_action = True  # This ability can be used as a bonus action
 
     def use(self, user, game_instance):
@@ -444,7 +449,7 @@ class ArrowShot(Ability):
             return False  # Invalid target, do not consume a turn
 
         arrow_to_shoot = None
-        attack_modifier = user.get_ability_modifier(user.dexterity) + user.proficiency_bonus
+        attack_modifier = user.get_ability_modifier(user.dexterity) + user.proficiency_bonus + self.accuracy_modifier
 
         hunter_mark = _get_active_hunter_mark(user)
         if hunter_mark:
@@ -3076,3 +3081,237 @@ class MagicMissile(Ability):
         extra = (player_level - 1) // 5
         self.number_of_missiles = 3 + extra
         self.damage_dice = 1 + extra
+
+
+class WeaponTechnique(Ability):
+    categories = ()
+    requirement = "weapon"
+
+    def __init__(self, name, description, cooldown):
+        super().__init__(name, description, cooldown=cooldown)
+        self.range = 1.5
+
+    def get_weapon(self, user):
+        for item in (getattr(user, "equipped_weapon", None), user.equipped_off_hand):
+            if item and getattr(item, "category", None) in self.categories:
+                return item
+        return None
+
+    def check_ready(self, user, game_instance):
+        if not self.get_weapon(user):
+            game_instance.message_log.add_message(f"{self.name} requires a {self.requirement}!", (255, 100, 100))
+            return False
+        return self.can_use(user, game_instance)
+
+    def commit(self, user, game_instance):
+        self.current_cooldown = self.cooldown
+        game_instance.message_log.add_message(f"{user.name} uses {self.name}!", (100, 255, 255))
+
+    def use(self, user, game_instance):
+        if not self.check_ready(user, game_instance):
+            return False
+
+        targets = [
+            entity for entity in game_instance.entities
+            if isinstance(entity, Monster) and entity.alive
+            and max(abs(entity.x - user.x), abs(entity.y - user.y)) <= 1
+        ]
+        if not targets:
+            game_instance.message_log.add_message(f"No adjacent enemy for {self.name}.", (255, 150, 0))
+            return False
+
+        game_instance.game_state = GameState.TARGETING
+        game_instance.ability_in_use = self
+        game_instance.targeting_ability_range = self.range
+        game_instance.targeting_cursor_x = targets[0].x
+        game_instance.targeting_cursor_y = targets[0].y
+        return True
+
+    def execute_on_target(self, user, game_instance, target_x, target_y):
+        target = game_instance.get_target_at(target_x, target_y)
+        if not isinstance(target, Monster) or not target.alive:
+            game_instance.message_log.add_message(f"{self.name} requires a monster target.", (255, 150, 0))
+            return False
+        if not self.is_valid_target(game_instance, target):
+            return False
+
+        self.commit(user, game_instance)
+        self.strike(user, game_instance, target, self.get_weapon(user))
+        return True
+
+    def is_valid_target(self, game_instance, target):
+        return True
+
+    def strike(self, user, game_instance, target, weapon):
+        raise NotImplementedError
+
+
+class Feint(WeaponTechnique):
+    categories = ("Shortsword", "Longsword", "Rapier")
+    requirement = "sword"
+
+    def __init__(self):
+        super().__init__("Feint", "Bonus action: trick an adjacent foe to gain advantage on your next attack.", cooldown=4)
+        self.is_bonus_action = True
+
+    def strike(self, user, game_instance, target, weapon):
+        modifier = user.get_ability_modifier(user.dexterity) + user.proficiency_bonus
+        d20_roll = random.randint(1, 20)
+        total = d20_roll + modifier
+        game_instance.message_log.add_message(
+            f"Feint: [{d20_roll}] + [{modifier}] = {total} vs AC {target.armor_class}", (200, 200, 255)
+        )
+
+        if total >= target.armor_class:
+            apply_to_monster(target, OffBalance())
+            game_instance.floating_texts.append(FloatingText(target.x, target.y, "OPENING!", (255, 220, 100)))
+        else:
+            game_instance.message_log.add_message(f"The {target.name} doesn't fall for it.", (200, 200, 200))
+
+
+class Cleave(WeaponTechnique):
+    categories = ("Battleaxe",)
+    requirement = "battle axe"
+    DIRECTIONS = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)]
+
+    def __init__(self):
+        super().__init__("Cleave", "Sweep three adjacent tiles at -2 to hit. Side targets take no attack power.", cooldown=4)
+
+    def get_highlight_tiles(self, user, target_x, target_y):
+        offset = (target_x - user.x, target_y - user.y)
+        if offset not in self.DIRECTIONS:
+            return None
+        index = self.DIRECTIONS.index(offset)
+        return [
+            (user.x + dx, user.y + dy)
+            for dx, dy in (self.DIRECTIONS[(index + step) % 8] for step in (0, -1, 1))
+        ]
+
+    def strike(self, user, game_instance, target, weapon):
+        tiles = self.get_highlight_tiles(user, game_instance.targeting_cursor_x, game_instance.targeting_cursor_y) or []
+        targets = [target]
+        for x, y in tiles:
+            other = game_instance.get_target_at(x, y)
+            if isinstance(other, Monster) and other.disposition == Disposition.AGGRESSIVE and other not in targets:
+                targets.append(other)
+
+        for index, enemy in enumerate(targets):
+            game_instance.handle_player_attack(
+                enemy, game_instance, weapon=weapon, to_hit=-2, use_attack_power=index == 0
+            )
+
+
+class SunderingStrike(WeaponTechnique):
+    categories = ("Mace", "Flail", "Hammer")
+    requirement = "mace, flail or hammer"
+
+    def __init__(self):
+        super().__init__("Sundering Strike", "Crush defenses, lowering AC for 3 turns. Deals no attack power.", cooldown=6)
+        self.ac_penalty = 2
+
+    def strike(self, user, game_instance, target, weapon):
+        hit = game_instance.handle_player_attack(target, game_instance, weapon=weapon, use_attack_power=False)
+        if hit and target.alive:
+            apply_to_monster(target, Sundered(ac_penalty=self.ac_penalty))
+            game_instance.message_log.add_message(
+                f"The {target.name}'s defenses are sundered! (AC {target.armor_class})", (255, 180, 80)
+            )
+
+    def scale_with_level(self, player_level):
+        self.ac_penalty = 2 + (player_level - 1) // 8
+
+
+class Brace(WeaponTechnique):
+    categories = ("Polearm",)
+    requirement = "spear or polearm"
+
+    def __init__(self):
+        super().__init__("Brace", "Hold position. Strike and halt the first foe to come within 2 tiles.", cooldown=5)
+
+    def use(self, user, game_instance):
+        if not self.check_ready(user, game_instance):
+            return False
+
+        self.commit(user, game_instance)
+        user.active_status_effects = [e for e in user.active_status_effects if not isinstance(e, Braced)]
+        user.active_status_effects.append(Braced(position=(user.x, user.y)))
+        return True
+
+
+class ExploitOpening(WeaponTechnique):
+    categories = ("Dagger",)
+    requirement = "dagger"
+    OPENINGS = (Restrained, Frightened, Poisoned, Burning, AcidBurned, Sundered, OffBalance)
+
+    def __init__(self):
+        super().__init__("Exploit Opening", "Bonus action: strike a debuffed foe with advantage and extra dice.", cooldown=3)
+        self.is_bonus_action = True
+        self.bonus_dice = 2
+
+    def is_valid_target(self, game_instance, target):
+        if get_effect(target, self.OPENINGS):
+            return True
+        game_instance.message_log.add_message(f"The {target.name} has no opening to exploit.", (255, 150, 0))
+        return False
+
+    def strike(self, user, game_instance, target, weapon):
+        game_instance.handle_player_attack(
+            target, game_instance, advantage=True, weapon=weapon,
+            bonus_dice=self.bonus_dice, use_attack_power=False
+        )
+
+    def scale_with_level(self, player_level):
+        self.bonus_dice = 2 + (player_level - 1) // 5
+
+
+class PinningShot(ArrowShot):
+    def __init__(self):
+        super().__init__()
+        self.name = "Pinning Shot"
+        self.description = "Shoot at -2 to hit, pinning the target in place."
+        self.cooldown = 6
+        self.accuracy_modifier = -2
+        self.is_bonus_action = False
+
+    def execute_on_target(self, user, game_instance, target_x, target_y):
+        target = game_instance.get_target_at(target_x, target_y)
+        hp_before = getattr(target, "hp", 0)
+
+        if not super().execute_on_target(user, game_instance, target_x, target_y):
+            return False
+
+        if target.alive and target.hp < hp_before:
+            apply_to_monster(target, Pinned())
+            game_instance.floating_texts.append(FloatingText(target.x, target.y, "PINNED!", (100, 220, 100)))
+        return True
+
+    def scale_with_level(self, player_level):
+        pass
+
+
+WEAPON_TECHNIQUES = {
+    "feint": (Feint, Feint.categories),
+    "cleave": (Cleave, Cleave.categories),
+    "sundering_strike": (SunderingStrike, SunderingStrike.categories),
+    "brace": (Brace, Brace.categories),
+    "exploit_opening": (ExploitOpening, ExploitOpening.categories),
+    "pinning_shot": (PinningShot, ("Bow",)),
+}
+
+
+def sync_weapon_techniques(user):
+    equipped = {
+        getattr(item, "category", None)
+        for item in (getattr(user, "equipped_weapon", None), user.equipped_off_hand) if item
+    }
+    if not hasattr(user, "technique_cache"):
+        user.technique_cache = {}
+
+    for key, (technique_class, categories) in WEAPON_TECHNIQUES.items():
+        if not equipped.intersection(categories):
+            user.abilities.pop(key, None)
+        elif key not in user.abilities:
+            technique = user.technique_cache.setdefault(key, technique_class())
+            if hasattr(technique, "scale_with_level"):
+                technique.scale_with_level(user.level)
+            user.abilities[key] = technique

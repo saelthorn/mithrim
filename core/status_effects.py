@@ -637,3 +637,58 @@ class DetectMagicEffect(StatusEffect):
     def on_end(self, target, game_instance):
         super().on_end(target, game_instance)
         game_instance.message_log.add_message(f"{target.name}'s magical detection fades.", (150, 150, 150))
+
+
+class Sundered(StatusEffect):
+    def __init__(self, duration=3, ac_penalty=2):
+        super().__init__("Sundered", duration)
+        self.ac_penalty = ac_penalty
+
+    def attach(self, target):
+        target.armor_class -= self.ac_penalty
+
+    def on_end(self, target, game_instance):
+        target.armor_class += self.ac_penalty
+        super().on_end(target, game_instance)
+
+
+class OffBalance(StatusEffect):
+    def __init__(self, duration=3):
+        super().__init__("Off Balance", duration)
+
+
+class Pinned(Restrained):
+    def __init__(self, duration=4, escape_dc=13):
+        super().__init__(duration, escape_dc=escape_dc)
+        self.name = "Pinned"
+
+
+class Halted(Restrained):
+    def __init__(self, duration=3):
+        super().__init__(duration)
+        self.name = "Halted"
+
+    def apply_effect(self, target, game_instance):
+        pass
+
+
+class Braced(StatusEffect):
+    def __init__(self, duration=3, position=None):
+        super().__init__("Braced", duration)
+        self.position = position
+
+
+def get_effect(entity, effect_types):
+    return next((e for e in getattr(entity, "active_status_effects", ()) if isinstance(e, effect_types)), None)
+
+
+def apply_to_monster(target, effect):
+    if not hasattr(target, "active_status_effects"):
+        target.active_status_effects = []
+    existing = get_effect(target, type(effect))
+    if existing:
+        existing.turns_left = effect.duration
+        return
+    if hasattr(effect, "attach"):
+        effect.attach(target)
+    target.active_status_effects.append(effect)

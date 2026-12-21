@@ -364,11 +364,12 @@ from entities.companions import (
     CombatCompanion, CompanionStance, CompanionClass, CompanionMood,
     FIGHTER, RANGER, ROGUE, WIZARD, CLERIC, RACE_CLASS_VISUALS,
 )
-from core.abilities import SummonAnimalCompanion, SecondWind, PowerAttack, CunningActionDash, Evasion, FireBolt, MistyStep, MageHand, ActionSurge
+from core.abilities import SummonAnimalCompanion, SecondWind, PowerAttack, CunningActionDash, Evasion, FireBolt, MistyStep, MageHand, ActionSurge, sync_weapon_techniques
 from core.message_log import MessageBox
 from core.status_effects import (
     ParryBuff, PowerAttackBuff, DivineStrikeBuff, CunningActionDashBuff, EvasionBuff, Hidden, BlessingOfStrength, CurseOfWeakness, 
-    PreciseStrikeBuff, Prepared, FleetFooted, AppliedToxins, Restrained, Frightened, is_restrained
+    PreciseStrikeBuff, Prepared, FleetFooted, AppliedToxins, Restrained, Frightened, is_restrained,
+    OffBalance, Halted, Braced, get_effect, apply_to_monster
 )
 from items.items import (
     Potion, Weapon, Armor, OffHand, Chest, IndoorChest, OutdoorChest, LockedChest, Book, BOOK_LOAD_ERRORS, lesser_healing_potion, greater_healing_potion, wood_plank, meat, green_apple, fromage, 
@@ -8283,9 +8284,35 @@ class Game:
         self.message_log.add_message(random.choice(oa_msgs), (100, 255, 150))
         self.handle_player_attack(monster, self)
 
-    def handle_player_attack(self, target, game_instance, advantage=False, disadvantage=False):
-        if not target.alive:
+    def _check_brace(self, monster, previous_position):
+        braced = get_effect(self.player, Braced)
+        if not braced or not monster.alive or not self.player.alive:
             return
+        if (self.player.x, self.player.y) != braced.position:
+            self.player.active_status_effects.remove(braced)
+            return
+        if monster.disposition != Disposition.AGGRESSIVE:
+            return
+
+        def distance(x, y):
+            return max(abs(self.player.x - x), abs(self.player.y - y))
+
+        if distance(*previous_position) <= 2 or distance(monster.x, monster.y) > 2:
+            return
+        if not self.check_line_of_sight(self.player.x, self.player.y, monster.x, monster.y):
+            return
+
+        self.player.active_status_effects.remove(braced)
+        self.message_log.add_message(f"The {monster.name} runs onto your braced weapon!", (100, 255, 150))
+        hit = self.handle_player_attack(monster, self, bonus_dice=1)
+        if hit and monster.alive:
+            apply_to_monster(monster, Halted())
+
+    def handle_player_attack(self, target, game_instance, advantage=False, disadvantage=False,
+                             weapon=None, to_hit=0, bonus_dice=0, use_attack_power=True):
+        if not target.alive:
+            return False
+        weapon = weapon or self.player.equipped_weapon
         
         # Check if ANY tile of the target is in the player's FOV (supports multi-tile entities)
         visible_ok = False
@@ -8305,7 +8332,7 @@ class Game:
 
         if not visible_ok:
             self.message_log.add_message(f"You cannot attack {target.name} because it is out of sight!", (255, 0, 0))
-            return
+            return False
     
         # Determine the actual d20 roll based on advantage/disadvantage
         roll1 = random.randint(1, 20)
@@ -8315,7 +8342,7 @@ class Game:
         roll_message_part = f"a d20: [{roll1}]"
         
         # Use final_d20_roll for the attack calculation
-        attack_modifier = self.player.attack_bonus
+        attack_modifier = self.player.attack_bonus + to_hit
     
         # --- Altar Blessings and Curses ---
         blessing_of_strength = None
@@ -8408,6 +8435,10 @@ class Game:
         if hasattr(target, 'active_status_effects'):
             if any(isinstance(effect, Restrained) for effect in target.active_status_effects):
                 advantage = True
+        off_balance = get_effect(target, OffBalance)
+        if off_balance:
+            advantage = True
+            target.active_status_effects.remove(off_balance)
         if any(isinstance(effect, Frightened) for effect in self.player.active_status_effects):
             disadvantage = True
 
@@ -8464,12 +8495,12 @@ class Game:
     
     
             # Parse weapon damage dice (e.g., "1d6")
-            dice_count_str, die_type_str = self.player.equipped_weapon.damage_dice.split('d')
+            dice_count_str, die_type_str = weapon.damage_dice.split('d')
             num_dice = int(dice_count_str)
             die_type = int(die_type_str)
     
             damage_rolls = []
-            total_dice_rolled = num_dice
+            total_dice_rolled = num_dice + bonus_dice
     
             if is_critical_hit:
                 total_dice_rolled *= 2 # Double the number of dice rolled for critical hits
@@ -8482,7 +8513,7 @@ class Game:
             # Construct the message part for dice rolls
             damage_message_dice_part = f"{total_dice_rolled}d{die_type} [{' + '.join(map(str, damage_rolls))}]"
     
-            damage_modifier = self.player.attack_power
+            damage_modifier = self.player.attack_power if use_attack_power else getattr(weapon, 'damage_modifier', 0)
     
             if blessing_of_strength:
                 damage_modifier += blessing_of_strength.damage_modifier
@@ -8568,7 +8599,7 @@ class Game:
                 self._notify_monster_killed(target, killer=self.player)
                 if target.name == 'Arasta' and self.current_level == 20:
                     self.handle_victory()
-                    return
+                    return True
                 if random.random() < 0.7:
                     self.add_ambient_combat_message()
             else:
@@ -8596,7 +8627,8 @@ class Game:
     
             miss_text = FloatingText(target.x, target.y, "MISS!", (150, 150, 150))
             self.floating_texts.append(miss_text)
-    
+
+        return hit_successful
 
     def add_ambient_combat_message(self):
         common_msgs = [
@@ -8638,6 +8670,8 @@ class Game:
         self.clock.tick(60)  # Limit to 60 FPS
         self.fps = self.clock.get_fps()  # Get the current FPS
         self.stories.update(dt)
+        if getattr(self, "player", None):
+            sync_weapon_techniques(self.player)
 
         # self._torch_flicker_frame += 1
         # if self._torch_flicker_frame % 12 == 0:
@@ -8774,9 +8808,11 @@ class Game:
                     )
 
                     # Call take_turn for any entity that has it
+                    previous_position = (current_entity.x, current_entity.y)
                     current_entity.take_turn(self.player, self.game_map, self)
 
                     if isinstance(current_entity, Monster):
+                        self._check_brace(current_entity, previous_position)
                         self._check_player_opportunity_attack(current_entity, was_adjacent_to_player)
 
                     if not self.player.alive:
@@ -8838,8 +8874,10 @@ class Game:
                     isinstance(current, Monster)
                     and max(dist_x, dist_y) <= 1
                 )
+                previous_position = (current.x, current.y)
                 current.take_turn(self.player, self.game_map, self)
                 if isinstance(current, Monster):
+                    self._check_brace(current, previous_position)
                     self._check_player_opportunity_attack(current, was_adjacent_to_player)
             # Even if it skipped acting, advance the turn to avoid stalling
             self.next_turn()
