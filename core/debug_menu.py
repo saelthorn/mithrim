@@ -6,11 +6,12 @@ from core.game import GameState
 from entities import monster as monsters
 from entities.player import XP_PROGRESSION
 from items import items
+from world.weather import WEATHER_TYPES
 from world.world_time import TimeUnit
 
 PLAYABLE_STATES = (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
 SPAWN_STATES = (GameState.DUNGEON, GameState.OVERWORLD)
-TABS = ("Time", "Player", "Items", "Monsters")
+TABS = ("Time", "Player", "Items", "Monsters", "Weather")
 VISIBLE_ROWS = 14
 
 
@@ -75,7 +76,10 @@ class DebugMenu:
     # -- entries ------------------------------------------------------------
 
     def _refresh(self):
-        builders = (self._time_entries, self._player_entries, self._item_entries, self._monster_entries)
+        builders = (
+            self._time_entries, self._player_entries, self._item_entries,
+            self._monster_entries, self._weather_entries,
+        )
         self.entries = builders[self.tab]()
 
     def _time_entries(self):
@@ -146,6 +150,13 @@ class DebugMenu:
         ]
         return [(cls.__name__, lambda c=cls: self._spawn_monster(c)) for cls in classes]
 
+    def _weather_entries(self):
+        return [
+            (f"{kind.title()}{' (current)' if kind == self.game.weather else ''}",
+             lambda k=kind: self._set_weather(k))
+            for kind in WEATHER_TYPES
+        ]
+
     # -- actions ------------------------------------------------------------
 
     def _open_folder(self, folder):
@@ -170,6 +181,11 @@ class DebugMenu:
         clock = self.game.stories.world_time.clock
         now = clock.hour_of_day * 60 + clock.minute_of_hour
         self._advance_time((hour * 60 - now) % 1440 or 1440)
+
+    def _set_weather(self, kind):
+        self.game.weather_system.set_weather(kind)
+        self._refresh()
+        self._log(f"weather set to {kind}.")
 
     def _level_up(self, levels):
         player = self.game.player

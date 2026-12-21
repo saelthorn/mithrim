@@ -320,6 +320,7 @@ from world.world_map import (
 )
 from world.world_time import TimeUnit
 from world.lighting import ambient_tint_for_time, brightness_for_time, combine_tints, period_for_hour
+from world.weather import WeatherSystem
 from world.encounters.prison_cell import (
     handle_prison_door_interaction, PrisonDoorTile, is_prison_cell_position
 )
@@ -737,7 +738,9 @@ class Game:
         # tune to taste once you can see it moving alongside actual play.
         self.moves_per_minute = 6
 
+        self.weather = "clear"
         self.stories = StorySystems(self)
+        self.weather_system = WeatherSystem(self, GameState.OVERWORLD)
         self.debug_menu = DebugMenu(self)
         self.world_encounter_scenarios = self._load_world_encounter_scenarios()
 
@@ -7209,6 +7212,10 @@ class Game:
                         else:
                             self.message_log.add_message("No ability assigned to that hotkey.", (150, 150, 150)) 
 
+                    elif event.key == pygame.K_F8:
+                        self.weather_system.cycle()
+                        return True
+
                     elif event.key == pygame.K_F9:
                         # Debug overlay only -- doesn't cost a turn, works
                         # in any game_state (no reason to restrict it the
@@ -8667,9 +8674,10 @@ class Game:
         self.message_log.add_message(msg, color)
 
     def update(self, dt):
-        self.clock.tick(60)  # Limit to 60 FPS
+        frame_ms = self.clock.tick(60)  # Limit to 60 FPS
         self.fps = self.clock.get_fps()  # Get the current FPS
         self.stories.update(dt)
+        self.weather_system.update(frame_ms / 1000.0)
         if getattr(self, "player", None):
             sync_weapon_techniques(self.player)
 
@@ -9104,6 +9112,7 @@ class Game:
             self.render_tile_highlights()
             self.render_bloodstains()
             self.render_entities()
+            self.weather_system.draw(self.internal_surface, self.camera, self.game_map)
 
             for text_obj in self.floating_texts:
                 text_obj.draw(self.internal_surface, self.camera)
@@ -10203,7 +10212,10 @@ class Game:
         if self._environment_state != GameState.OVERWORLD:
             return None
         clock = self.stories.world_time.clock
-        return ambient_tint_for_time(clock.hour_of_day, clock.minute_of_hour)
+        return combine_tints(
+            ambient_tint_for_time(clock.hour_of_day, clock.minute_of_hour),
+            self.weather_system.sky_tint(),
+        )
 
     def _fov_tint(self, visibility_type, has_torchlight, ambient_tint=None):
         """
@@ -10258,8 +10270,12 @@ class Game:
                     continue  # Don't render if truly invisible
                 render_color_tint = self._fov_tint(visibility_type, has_torchlight, ambient_tint)
 
+                render_color_tint = self.weather_system.apply_wetness(tile, render_color_tint)
+
                 # Draw the tile using the restored sprite-based draw_tile
                 graphics.draw_tile(self.internal_surface, draw_x, draw_y, tile.char, color_tint=render_color_tint)
+                if visibility_type in ('player', 'torch'):
+                    self.weather_system.draw_puddle(self.internal_surface, draw_x, draw_y, x, y, tile)
 
                 # Handle special tiles (e.g., TrapTile, MimicTile - your existing logic)
                 if isinstance(tile, TrapTile):
