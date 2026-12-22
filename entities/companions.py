@@ -484,7 +484,7 @@ FIGHTER = CompanionClass(
         "DEX": False, "INT": False, 
         "WIS": False, "CHA": False,
     },    
-    weapon_proficiencies=["Shortsword", "Longsword", "Dagger", "Mace"],
+    weapon_proficiencies=["Shortsword", "Longsword", "Dagger", "Mace", "Hammer", "Quarterstaff", "Battleaxe", "Flail", "Rapier", "Polearm", "Bow"],
     armor_proficiencies=["Light", "Medium", "Heavy"],
     damage_type="slashing",
     attack_range=1,

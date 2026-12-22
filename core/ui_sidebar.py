@@ -240,7 +240,7 @@ def draw_sidebar(game) -> None:
     # Currency -- gold/silver/copper coin breakdown, each denomination in
     # its own color so the three stay visually distinct at a glance.
     coin_x = x0
-    diamond_surf = fN.render("◆ ", True, _GOLD)
+    diamond_surf = fN.render("$: ", True, _GOLD)
     screen.blit(diamond_surf, (coin_x, y))
     coin_x += diamond_surf.get_width()
     for amount, suffix, color in (

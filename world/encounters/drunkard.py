@@ -57,6 +57,33 @@ def _walk_corridor(game_map, start, target, anchors, forbidden, max_steps=80, bi
     return None
 
 
+def connect_rooms_drunkard(game_map, room_a, room_b, max_tunnel_length=None, bias=0.7):
+    start, target = room_a.center(), room_b.center()
+    if max_tunnel_length is not None and _distance(start, target) > max_tunnel_length:
+        return None
+
+    x, y = start
+    path = [start]
+    for _ in range(_distance(start, target) * 4):
+        if (x, y) == target:
+            break
+        dx, dy = _step_toward(x, y, target, bias)
+        if _in_bounds(game_map, x + dx, y + dy):
+            x, y = x + dx, y + dy
+            path.append((x, y))
+    while x != target[0]:
+        x += 1 if target[0] > x else -1
+        path.append((x, y))
+    while y != target[1]:
+        y += 1 if target[1] > y else -1
+        path.append((x, y))
+
+    for x, y in path:
+        if game_map.tiles[y][x].blocked:
+            game_map.tiles[y][x] = tile.floor
+    return path[len(path) // 2]
+
+
 def _walk_chamber(center, radius, size):
     center_x, center_y = x, y = center
     cells = {center}

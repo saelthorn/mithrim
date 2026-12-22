@@ -26,7 +26,7 @@ from world.encounters.orc import generate_war_barracks, generate_war_hall
 from world.encounters.temple import generate_flooded_hall, generate_temple_sanctum
 from world.encounters.bandit import generate_bandit_den, generate_bandit_vault
 from world.encounters.centerpieces import CENTERPIECES
-from world.encounters.drunkard import generate_drunkard_warrens
+from world.encounters.drunkard import connect_rooms_drunkard, generate_drunkard_warrens
 
 ROOM_DRESSERS = {"church_nave": generate_church_nave, "goblin_camp": generate_goblin_camp, "ossuary": generate_ossuary, "web_nest": generate_web_nest, "war_barracks": generate_war_barracks, "flooded_hall": generate_flooded_hall, "bandit_den": generate_bandit_den}
 BOSS_DRESSERS = {"church_sanctum": generate_church_sanctum, "goblin_hall": generate_goblin_hall, "lich_sanctum": generate_lich_sanctum, "brood_lair": generate_brood_lair, "war_hall": generate_war_hall, "temple_sanctum": generate_temple_sanctum, "bandit_vault": generate_bandit_vault}
@@ -765,6 +765,7 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     prop_chance = profile.prop_chance if profile and profile.prop_chance is not None else 0.16
     room_props = profile.room_props if profile and profile.room_props else _ROOM_PROPS
     door_chance = 0.55   # probability of placing a door at a tunnel bend
+    drunkard_chance = 0.5
     
     # Calculate center-biased placement region to keep rooms clustered
     # and avoid long winding tunnels
@@ -874,10 +875,15 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
         bx, by = room_b.center()
         return ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5
     
+    def _link_rooms(room_a, room_b, max_length):
+        if random.random() < drunkard_chance:
+            return connect_rooms_drunkard(game_map, room_a, room_b, max_tunnel_length=max_length)
+        return _connect_rooms(game_map, room_a, room_b, max_tunnel_length=max_length)
+
     def _connect_rooms_safe(room_a, room_b):
         """Connect two rooms with hub fallback. Returns True if successful."""
         # Try direct connection first
-        bend = _connect_rooms(game_map, room_a, room_b, max_tunnel_length=max_tunnel_length)
+        bend = _link_rooms(room_a, room_b, max_tunnel_length)
         if bend is not None:
             bends.append(bend)
             return True
@@ -906,8 +912,8 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
         rooms.append(hub)  # Add hub to rooms list
         
         # Connect room_a → hub and hub → room_b
-        bend1 = _connect_rooms(game_map, room_a, hub, max_tunnel_length=None)
-        bend2 = _connect_rooms(game_map, hub, room_b, max_tunnel_length=None)
+        bend1 = _link_rooms(room_a, hub, None)
+        bend2 = _link_rooms(hub, room_b, None)
         
         if bend1 is not None:
             bends.append(bend1)
