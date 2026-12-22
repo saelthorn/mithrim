@@ -3,6 +3,7 @@ import graphics
 import config
 from items.items import CampfireKit, Weapon, Helmet, Armor, Boots, FocusItem, OffHand, Potion, Food, Accessory, Tools, Junk, format_price
 from world.world_map import chunk_local_to_world_position, ChunkBiome
+from entities.companions import CombatCompanion, CompanionMood
 
 # ── Palette ──────────────────────────────────────────────────────────────────
 
@@ -897,3 +898,193 @@ def render_world_map_screen(game):
 
     hint = fSm.render("M  close   |   WASD / arrows  move (Shift x10)   |   Enter  travel   |   +/-  zoom", True, _TEXT_DIM)
     surf.blit(hint, (SW // 2 - hint.get_width() // 2, SH - PAD - hint.get_height()))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# PARTY (COMPANION) MENU
+# ═══════════════════════════════════════════════════════════════════════════════
+PARTY_SLOTS = [
+    ("weapon",   "Weapon"),
+    ("helmet",   "Helmet"),
+    ("off_hand", "Off-hand"),
+    ("armor",    "Armor"),
+    ("focus",    "Focus"),
+    ("boots",    "Boots"),
+]
+
+_MOOD_COLORS = {
+    CompanionMood.NEUTRAL: _TEXT_NORMAL,
+    CompanionMood.SAD:     (220, 200, 120),
+    CompanionMood.ANGRY:   (255, 100, 100),
+}
+
+
+def _draw_hp_bar(surf, font, x, y, w, h, hp, max_hp, downed=False):
+    pct = hp / max_hp if max_hp else 0
+    color = _RED if downed or pct < 0.33 else _GOLD if pct < 0.66 else _GREEN
+    pygame.draw.rect(surf, (30, 30, 40), (x, y, w, h), border_radius=3)
+    fill = max(0, int(w * pct))
+    if fill:
+        pygame.draw.rect(surf, color, (x, y, fill, h), border_radius=3)
+    pygame.draw.rect(surf, _BORDER_LT, (x, y, w, h), 1, border_radius=3)
+    label = font.render(f"HP  {hp}/{max_hp}", True, _TEXT_BRIGHT)
+    surf.blit(label, (x + w // 2 - label.get_width() // 2, y + h // 2 - label.get_height() // 2))
+
+
+def render_party_menu(game):
+    surf = game.inventory_ui_surface
+    surf.fill((0, 0, 0, 0))
+    SW, SH = surf.get_width(), surf.get_height()
+    PAD = 12
+
+    fHdr = _f(16, bold=True)
+    fSec = _f(18, bold=True)
+    fSm  = _f(14)
+    fXs  = _f(14)
+
+    game._party_card_rects = {}
+    game._party_slot_rects = {}
+    game._party_gear_rects = {}
+
+    companions = game.combat_companions
+    sel = game.selected_party_index
+    companion = companions[sel] if 0 <= sel < len(companions) else None
+
+    pygame.draw.rect(surf, _BG, (0, 0, SW, SH))
+
+    LIST_W   = max(200, int(SW * 0.25))
+    DETAIL_W = max(220, int(SW * 0.30))
+    DOLL_W   = SW - LIST_W - DETAIL_W - PAD * 4
+    list_x   = PAD
+    doll_x   = list_x + LIST_W + PAD
+    gear_x   = doll_x + DOLL_W + PAD
+
+    for px, pw in ((list_x, LIST_W), (doll_x, DOLL_W), (gear_x, DETAIL_W)):
+        r = pygame.Rect(px, PAD, pw, SH - PAD * 2)
+        pygame.draw.rect(surf, _BG_PANEL, r, border_radius=6)
+        pygame.draw.rect(surf, _BORDER, r, 1, border_radius=6)
+
+    # ── LEFT: companion list ─────────────────────────────────────────────
+    y = PAD + 10
+    _blit(surf, fHdr, "PARTY", _TEXT_BRIGHT, list_x + 8, y)
+    y += fHdr.get_linesize() + 6
+    pygame.draw.line(surf, _BORDER, (list_x + 6, y), (list_x + LIST_W - 6, y), 1)
+    y += 8
+
+    CARD_H = 64
+    for i, member in enumerate(companions):
+        rect = pygame.Rect(list_x + 8, y, LIST_W - 16, CARD_H)
+        pygame.draw.rect(surf, _BG_SELECTED if i == sel else _BG_SLOT, rect, border_radius=5)
+        pygame.draw.rect(surf, _GLOW_SEL if i == sel else _BORDER, rect, 2 if i == sel else 1, border_radius=5)
+        surf.blit(_get_sprite(member.char, 40), (rect.x + 6, rect.y + 6))
+        _blit(surf, fSm, member.name, member.color, rect.x + 54, rect.y + 6)
+        _blit(surf, fXs, f"Lv {member.level} {member.companion_class.name}", _TEXT_DIM, rect.x + 54, rect.y + 24)
+        _draw_hp_bar(surf, fXs, rect.x + 54, rect.y + 42, rect.w - 62, 14,
+                     member.hp, member.max_hp, getattr(member, "is_downed", False))
+        game._party_card_rects[i] = rect
+        y += CARD_H + 6
+
+    if not companions:
+        _blit(surf, fSm, "No companions recruited.", _TEXT_DIM, list_x + 12, y)
+
+    # ── CENTER: selected companion ───────────────────────────────────────
+    doll_cx = doll_x + DOLL_W // 2
+    dy = PAD + 10
+    _blit_center(surf, fHdr, "COMPANION", _TEXT_BRIGHT, doll_cx, dy)
+    dy += fHdr.get_linesize() + 6
+    pygame.draw.line(surf, _BORDER, (doll_x + 6, dy), (doll_x + DOLL_W - 6, dy), 1)
+    dy += 10
+
+    if companion is not None:
+        EQ, AVATAR = 48, 100
+        left_x  = doll_x + PAD
+        right_x = doll_x + DOLL_W - PAD - EQ
+        top_y   = dy + 8
+        row_gap = (AVATAR - EQ) * 1.5
+
+        av_x = doll_cx - AVATAR // 2
+        av_y = dy + EQ + 16
+        surf.blit(_get_sprite(companion.char, AVATAR), (av_x, av_y))
+        pygame.draw.rect(surf, _BORDER_LT, (av_x - 4, av_y - 4, AVATAR + 8, AVATAR + 8), 1, border_radius=5)
+
+        positions = {}
+        for row in range(3):
+            positions[PARTY_SLOTS[row * 2][0]] = (left_x, top_y + row * row_gap)
+            positions[PARTY_SLOTS[row * 2 + 1][0]] = (right_x, top_y + row * row_gap)
+
+        for number, (slot_key, label) in enumerate(PARTY_SLOTS, start=1):
+            sx, sy = positions[slot_key]
+            item = getattr(companion, CombatCompanion.EQUIPMENT_SLOTS[slot_key])
+            _draw_equip_slot(surf, item, f"{number} {label}", sx, sy, EQ, fXs)
+            game._party_slot_rects[slot_key] = pygame.Rect(sx, sy, EQ, EQ)
+
+        qy = top_y + 2 * row_gap + EQ + fXs.get_linesize() * 2
+        _blit_center(surf, fSec, f"{companion.name} the {companion.companion_class.name}", companion.color, doll_cx, qy)
+        qy += fSec.get_linesize() + 8
+
+        bar_w = DOLL_W - PAD * 4
+        _draw_hp_bar(surf, fXs, doll_x + PAD * 2, qy, bar_w, 16,
+                     companion.hp, companion.max_hp, getattr(companion, "is_downed", False))
+        qy += 16 + 12
+
+        mood = companion.mood
+        rows = [
+            ("Mood",     mood.capitalize(),            _MOOD_COLORS.get(mood, _TEXT_NORMAL)),
+            ("Level",    companion.level,              _TEXT_NORMAL),
+            ("AC",       companion.armor_class,        _CYAN),
+            ("Atk Bon",  f"+{companion.attack_bonus}", _TEXT_NORMAL),
+            ("Dmg Bon",  f"+{companion.attack_power}", _TEXT_NORMAL),
+        ]
+        if getattr(companion, "is_downed", False):
+            rows.insert(0, ("Status", "Downed", _RED))
+        for label, value, color in rows:
+            _blit(surf, fSm, label, _TEXT_DIM, doll_x + PAD * 2, qy)
+            vs = fSm.render(str(value), True, color)
+            surf.blit(vs, (doll_x + DOLL_W - PAD * 2 - vs.get_width(), qy))
+            qy += fSm.get_linesize() + 4
+    else:
+        _blit_center(surf, fSm, "Recruit a companion at a tavern to equip them here.", _TEXT_DIM, doll_cx, dy + 40)
+
+    hints = ["A/D  companion    W/S  item", "Enter  equip    1-6  unequip", "G / Esc  close"]
+    hy = SH - PAD - 10 - len(hints) * (fXs.get_linesize() + 3)
+    for hint in hints:
+        hs = fXs.render(hint, True, _TEXT_DIM)
+        surf.blit(hs, (doll_cx - hs.get_width() // 2, hy))
+        hy += fXs.get_linesize() + 3
+
+    # ── RIGHT: carried gear + detail ─────────────────────────────────────
+    gy = PAD + 10
+    gear = game.party_gear_items()
+    gsel = game.selected_party_gear_index
+    _blit(surf, fHdr, "YOUR GEAR", _TEXT_BRIGHT, gear_x + 8, gy)
+    gy += fHdr.get_linesize() + 6
+    pygame.draw.line(surf, _BORDER, (gear_x + 6, gy), (gear_x + DETAIL_W - 6, gy), 1)
+    gy += 8
+
+    DETAIL_H = int(SH * 0.42)
+    ROW_H = 44
+    list_bottom = SH - PAD - DETAIL_H - 10
+    visible = max(1, (list_bottom - gy) // (ROW_H + 4))
+    top = max(0, gsel - visible + 1)
+
+    for row, idx in enumerate(range(top, min(len(gear), top + visible))):
+        item = gear[idx]
+        rect = pygame.Rect(gear_x + 8, gy + row * (ROW_H + 4), DETAIL_W - 16, ROW_H)
+        pygame.draw.rect(surf, _BG_SELECTED if idx == gsel else _BG_SLOT, rect, border_radius=5)
+        pygame.draw.rect(surf, _GLOW_SEL if idx == gsel else _BORDER, rect, 2 if idx == gsel else 1, border_radius=5)
+        surf.blit(_get_sprite(item.char, ROW_H - 10), (rect.x + 5, rect.y + 5))
+        _blit(surf, fSm, item.name, item.color, rect.x + ROW_H + 4, rect.y + 5)
+        ok = companion is not None and companion.check_equip(item)[0] is not None
+        _blit(surf, fXs, _item_type_label(item), _TEXT_DIM if ok else _RED, rect.x + ROW_H + 4, rect.y + 5 + fSm.get_linesize())
+        game._party_gear_rects[idx] = rect
+
+    if not gear:
+        _blit(surf, fSm, "Nothing equippable carried.", _TEXT_DIM, gear_x + 12, gy)
+
+    detail_y = SH - PAD - DETAIL_H
+    chosen = gear[gsel] if 0 <= gsel < len(gear) else None
+    _draw_detail_card(surf, chosen, gear_x + 8, detail_y, DETAIL_W - 16, DETAIL_H - 24)
+    if chosen is not None and companion is not None:
+        slot, reason = companion.check_equip(chosen)
+        text, color = ("Enter to equip", _GREEN) if slot else (f"Can't equip: {reason}", _RED)
+        _blit_center(surf, fXs, text, color, gear_x + DETAIL_W // 2, SH - PAD - 20)

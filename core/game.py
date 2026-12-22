@@ -26,6 +26,7 @@ class GameState:
     CHEST_MENU = "chest_menu"  # Locked chest interaction menu
     SHOP_MENU  = "shop_menu"   # Merchant shop overlay
     INNKEEPER_MENU = "innkeeper_menu"  # Innkeeper's Buy Food / Rest for the Night choice menu
+    PARTY_MENU = "party_menu"  # G -- party screen: companion HP/mood and equipment
     COMPANION_MENU = "companion_menu"  # A recruited CombatCompanion's stance/dismiss choice menu
     RECRUIT_MENU = "recruit_menu"  # A tavern patron's hire/decline choice menu
     REST_MENU = "rest_menu"  # Player short rest / long rest choice menu
@@ -306,7 +307,7 @@ from world.world_map import ChunkBiome
 from core.fov import FOV
 from core.ui_sidebar import draw_sidebar
 from core.debug_menu import DebugMenu
-from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
+from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
 from world.map import GameMap
 from world.dungeon_generator import generate_dungeon, room_interior_area
 from world.dungeon_themes import theme_for_entrance
@@ -791,6 +792,11 @@ class Game:
         self.dirty_rects = [] # New list to store dirty rectangles
         self._equip_slot_rects = {}     # Set by render_inventory_screen each frame
         self._inventory_slot_rects = {}  # Set by render_inventory_screen each frame
+        self.selected_party_index = 0
+        self.selected_party_gear_index = 0
+        self._party_card_rects = {}      # Set by render_party_menu each frame
+        self._party_slot_rects = {}
+        self._party_gear_rects = {}
 
         self.menu_open = None
 
@@ -3979,6 +3985,80 @@ class Game:
             self.game_state = return_state
             self._companion_menu_target = None
 
+    def open_party_menu(self):
+        if not self.combat_companions:
+            self.message_log.add_message("You have no companions.", (150, 150, 150))
+            return
+        self._previous_game_state = self.game_state
+        self.selected_party_index = min(self.selected_party_index, len(self.combat_companions) - 1)
+        self.selected_party_gear_index = 0
+        self.game_state = GameState.PARTY_MENU
+
+    def close_party_menu(self):
+        self.game_state = self._previous_game_state
+
+    def party_gear_items(self):
+        return [
+            item for item in self.player.inventory.items
+            if CombatCompanion.equipment_slot_for(item) is not None
+        ]
+
+    def _selected_party_companion(self):
+        if 0 <= self.selected_party_index < len(self.combat_companions):
+            return self.combat_companions[self.selected_party_index]
+        return None
+
+    def _equip_selected_party_gear(self):
+        companion = self._selected_party_companion()
+        gear = self.party_gear_items()
+        if companion is None or not 0 <= self.selected_party_gear_index < len(gear):
+            return
+        companion.equip_item(gear[self.selected_party_gear_index], self)
+        self.selected_party_gear_index = max(0, min(self.selected_party_gear_index, len(self.party_gear_items()) - 1))
+
+    def handle_party_menu_input(self, key):
+        party_size = len(self.combat_companions)
+        if key in (pygame.K_ESCAPE, pygame.K_g):
+            self.close_party_menu()
+            return
+        if party_size == 0:
+            return
+
+        gear_count = len(self.party_gear_items())
+        if key in (pygame.K_LEFT, pygame.K_a):
+            self.selected_party_index = (self.selected_party_index - 1) % party_size
+        elif key in (pygame.K_RIGHT, pygame.K_d):
+            self.selected_party_index = (self.selected_party_index + 1) % party_size
+        elif key in (pygame.K_UP, pygame.K_w) and gear_count:
+            self.selected_party_gear_index = (self.selected_party_gear_index - 1) % gear_count
+        elif key in (pygame.K_DOWN, pygame.K_s) and gear_count:
+            self.selected_party_gear_index = (self.selected_party_gear_index + 1) % gear_count
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._equip_selected_party_gear()
+        elif pygame.K_1 <= key <= pygame.K_6:
+            slot_key = PARTY_SLOTS[key - pygame.K_1][0]
+            self._selected_party_companion().unequip_slot(slot_key, self)
+
+    def handle_party_menu_click(self, button, pos):
+        if button != 1:
+            return
+        for index, rect in self._party_card_rects.items():
+            if rect.collidepoint(pos):
+                self.selected_party_index = index
+                return
+        companion = self._selected_party_companion()
+        if companion is None:
+            return
+        for slot_key, rect in self._party_slot_rects.items():
+            if rect.collidepoint(pos):
+                companion.unequip_slot(slot_key, self)
+                return
+        for index, rect in self._party_gear_rects.items():
+            if rect.collidepoint(pos):
+                self.selected_party_gear_index = index
+                self._equip_selected_party_gear()
+                return
+
     def try_deliver_companions(self, innkeeper):
         """
         Called when the player talks to an Innkeeper while escorting
@@ -6494,6 +6574,11 @@ class Game:
                                         self.game_state = GameState.INVENTORY_MENU
                                 return True
 
+                if (event.type == pygame.MOUSEBUTTONDOWN
+                        and self.game_state == GameState.PARTY_MENU):
+                    self.handle_party_menu_click(event.button, pos)
+                    return True
+
             if event.type == pygame.KEYDOWN:
 
                 # --- Trade Interaction ---
@@ -6595,6 +6680,11 @@ class Game:
                 elif self.game_state == GameState.INNKEEPER_MENU:
                     self.handle_innkeeper_menu_input(event.key)
                     return True  # Consume all input while menu is open
+
+                # --- Party Menu ---
+                elif self.game_state == GameState.PARTY_MENU:
+                    self.handle_party_menu_input(event.key)
+                    return True
 
                 # --- Companion Menu ---
                 elif self.game_state == GameState.COMPANION_MENU:
@@ -6704,6 +6794,11 @@ class Game:
                             self.game_state = GameState.CHARACTER_MENU
                             self.message_log.add_message("Opening Character Menu...", (100, 200, 255))
                         return True # Consume event, don't process other game states  
+
+                    if event.key == pygame.K_g and not self.message_log.show_input_area:
+                        if self.game_state in (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN):
+                            self.open_party_menu()
+                            return True
 
                     if event.key == pygame.K_m:
                         if self.game_state == GameState.WORLD_MAP_VIEW: # If already open, close it
@@ -8870,6 +8965,7 @@ class Game:
            self.game_state == GameState.INVENTORY or \
            self.game_state == GameState.INVENTORY_MENU or \
            self.game_state == GameState.CHARACTER_MENU or \
+           self.game_state == GameState.PARTY_MENU or \
            self.game_state == GameState.WORLD_MAP_VIEW or \
            self.game_state == GameState.TARGETING or \
            self.game_state == GameState.CHARACTER_CREATION or \
@@ -9045,7 +9141,7 @@ class Game:
 
 
     def _is_inventory_or_character_menu_open(self):
-        return self.game_state in [GameState.INVENTORY, GameState.INVENTORY_MENU, GameState.CHARACTER_MENU]
+        return self.game_state in [GameState.INVENTORY, GameState.INVENTORY_MENU, GameState.CHARACTER_MENU, GameState.PARTY_MENU]
 
     def _is_message_log_visible(self):
         hidden_states = [GameState.CHARACTER_CREATION, GameState.CLASS_SELECTION, GameState.WORLD_MAP_VIEW]
@@ -9082,6 +9178,9 @@ class Game:
             self.render_inventory_menu_popup() # Popup draws directly to screen
         elif self.game_state == GameState.CHARACTER_MENU:
             self.render_character_menu()
+            self.screen.blit(self.inventory_ui_surface, (0, 0))
+        elif self.game_state == GameState.PARTY_MENU:
+            self.render_party_menu()
             self.screen.blit(self.inventory_ui_surface, (0, 0))
         elif self.game_state == GameState.WORLD_MAP_VIEW:
             self.render_world_map_screen()
@@ -11158,6 +11257,9 @@ class Game:
 
     def render_character_menu(self):
         render_character_menu(self)
+
+    def render_party_menu(self):
+        render_party_menu(self)
 
     def render_world_map_screen(self):
         render_world_map_screen(self)

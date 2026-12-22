@@ -26,6 +26,7 @@ from world.encounters.orc import generate_war_barracks, generate_war_hall
 from world.encounters.temple import generate_flooded_hall, generate_temple_sanctum
 from world.encounters.bandit import generate_bandit_den, generate_bandit_vault
 from world.encounters.centerpieces import CENTERPIECES
+from world.encounters.drunkard import generate_drunkard_warrens
 
 ROOM_DRESSERS = {"church_nave": generate_church_nave, "goblin_camp": generate_goblin_camp, "ossuary": generate_ossuary, "web_nest": generate_web_nest, "war_barracks": generate_war_barracks, "flooded_hall": generate_flooded_hall, "bandit_den": generate_bandit_den}
 BOSS_DRESSERS = {"church_sanctum": generate_church_sanctum, "goblin_hall": generate_goblin_hall, "lich_sanctum": generate_lich_sanctum, "brood_lair": generate_brood_lair, "war_hall": generate_war_hall, "temple_sanctum": generate_temple_sanctum, "bandit_vault": generate_bandit_vault}
@@ -1375,5 +1376,20 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
         if centerpiece_room in rooms:
             rooms.remove(centerpiece_room)
             rooms.append(centerpiece_room)
+
+    # ------------------------------------------------------------------
+    # 9. Drunkard's walk warrens
+    # ------------------------------------------------------------------
+    warren_forbidden = {
+        (x, y)
+        for room in rooms if id(room) in prison_blocked_sides or room is centerpiece_room
+        for x in range(room.x1, room.x2 + 1)
+        for y in range(room.y1, room.y2 + 1)
+    }
+    min_warrens, max_warrens = getattr(profile, "warrens", None) or (3, 5)
+    generate_drunkard_warrens(
+        game_map, level_number, _walkable_component(game_map, stairs_positions['up']),
+        warren_forbidden, room_props, randint(min_warrens, max_warrens)
+    )
 
     return rooms, stairs_positions, torch_light_sources, prison_prisoners

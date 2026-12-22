@@ -10,6 +10,7 @@ from items.items import (
     iron_dagger, oak_staff, steel_mace, studded_leather_armor,
     chainmail_armor, robes, round_shield, spell_book, holy_symbol,
     arrow, clone_item,
+    Weapon, Helmet, Boots, Armor, OffHand, FocusItem, WEAPON_CATEGORIES, ARMOR_CATEGORIES,
 )
 from world.bloodstain import Bloodstain
 from core.status_effects import (
@@ -1284,6 +1285,102 @@ class CombatCompanion(SummonedEntity):
         # unlocking spells, until that system exists.
         if self.equipped_focus:
             self.attack_bonus += self.equipped_focus.spell_bonus
+
+    # -- equipment management (party menu) ------------------------------------
+
+    EQUIPMENT_SLOTS = {
+        "weapon": "equipped_weapon",
+        "armor": "equipped_armor",
+        "off_hand": "equipped_off_hand",
+        "helmet": "equipped_helmet",
+        "boots": "equipped_boots",
+        "focus": "equipped_focus",
+    }
+
+    @staticmethod
+    def equipment_slot_for(item):
+        if isinstance(item, Weapon):
+            return "weapon"
+        if isinstance(item, Helmet):
+            return "helmet"
+        if isinstance(item, Boots):
+            return "boots"
+        if isinstance(item, FocusItem):
+            return "focus"
+        if isinstance(item, Armor):
+            return "armor"
+        if isinstance(item, OffHand) and item.name.lower() != "torch":
+            return "off_hand"
+        return None
+
+    @staticmethod
+    def _category_of(item, categories):
+        name = item.name.lower().replace(" ", "")
+        for category, names in categories.items():
+            if name in [n.lower().replace(" ", "") for n in names]:
+                return category
+        return None
+
+    def check_equip(self, item):
+        """Return (slot, None) if this companion can use `item`, else (None, reason)."""
+        slot = self.equipment_slot_for(item)
+        if slot is None:
+            return None, "not wearable by a companion"
+
+        if slot == "weapon":
+            category = self._category_of(item, WEAPON_CATEGORIES)
+            if category not in self.weapon_proficiencies and category not in self.class_weapon_proficiencies:
+                return None, "not proficient"
+            is_bow = (getattr(item, "category", None) or "").lower() == "bow"
+            if is_bow != (self.ammo_item_name is not None):
+                return None, "doesn't suit its fighting style"
+            if item.is_two_handed and self.equipped_off_hand:
+                return None, "free the off-hand first"
+        elif slot == "off_hand":
+            if self.equipped_weapon and self.equipped_weapon.is_two_handed:
+                return None, "hands full with a two-handed weapon"
+        elif slot in ("armor", "helmet", "boots"):
+            category = self._category_of(item, ARMOR_CATEGORIES)
+            if category is not None and category not in self.armor_proficiencies \
+                    and category not in self.class_armor_proficiencies:
+                return None, "not proficient"
+        return slot, None
+
+    def equip_item(self, item, game_instance):
+        slot, reason = self.check_equip(item)
+        log = game_instance.message_log
+        if slot is None:
+            log.add_message(f"{self.name} can't use {item.name}: {reason}.", (255, 100, 100))
+            return False
+
+        inventory = game_instance.player.inventory
+        attr = self.EQUIPMENT_SLOTS[slot]
+        previous = getattr(self, attr)
+        inventory.remove_item(item)
+        if previous is not None:
+            inventory.add_item(clone_item(previous))
+            log.add_message(f"{self.name} unequips {previous.name}.", (150, 150, 150))
+        setattr(self, attr, item)
+        self._recalculate_stats()
+        log.add_message(f"{self.name} equips {item.name}.", self.color)
+        return True
+
+    def unequip_slot(self, slot, game_instance):
+        attr = self.EQUIPMENT_SLOTS.get(slot)
+        item = getattr(self, attr, None) if attr else None
+        if item is None:
+            return False
+
+        inventory = game_instance.player.inventory
+        if len(inventory.items) >= inventory.capacity:
+            game_instance.message_log.add_message("Your inventory is full.", (255, 100, 100))
+            return False
+
+        setattr(self, attr, None)
+        inventory.add_item(clone_item(item))
+        self._recalculate_stats()
+        game_instance.message_log.add_message(f"{self.name} unequips {item.name}.", (150, 150, 150))
+        return True
 
     # -- experience / leveling --------------------------------------------
     # Mirrors Player.get_next_level_xp_threshold()/gain_xp()/level_up()
