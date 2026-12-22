@@ -960,9 +960,10 @@ def render_party_menu(game):
     game._party_slot_rects = {}
     game._party_gear_rects = {}
 
-    companions = game.combat_companions
+    followers = game.following_npcs()
     sel = game.selected_party_index
-    companion = companions[sel] if 0 <= sel < len(companions) else None
+    selected = followers[sel] if 0 <= sel < len(followers) else None
+    companion = selected if isinstance(selected, CombatCompanion) else None
 
     pygame.draw.rect(surf, _BG, (0, 0, SW, SH))
     pygame.draw.rect(surf, _BORDER, (PAD, PAD, SW - PAD * 2, SH - PAD * 2), 1, border_radius=4)
@@ -972,7 +973,7 @@ def render_party_menu(game):
     pygame.draw.rect(surf, _ACCENT_GOLD, title_rect, 1)
     _blit_center(surf, fHdr, "PARTY", _GOLD, SW // 2, PAD + 8)
 
-    hint = fSm.render("A/D  companion   |   W/S  item   |   Enter  equip   |   1-6  unequip   |   G  close",
+    hint = fSm.render("A/D  follower   |   W/S  item   |   Enter  equip   |   1-6  unequip   |   G  close",
                       True, _TEXT_DIM)
     surf.blit(hint, (SW // 2 - hint.get_width() // 2, SH - PAD - hint.get_height()))
 
@@ -989,31 +990,54 @@ def render_party_menu(game):
         pygame.draw.rect(surf, _BORDER, r, 1, border_radius=4)
     panel_bottom = content_y + content_h
 
-    # ── Column 1: Companions ────────────────────────────────────────────
+    # ── Column 1: All active followers ─────────────────────────────────
     y1 = content_y + 8
-    y1 = _section_label(surf, fSec, "COMPANIONS", col1_x, y1, col_w)
+    y1 = _section_label(surf, fSec, "FOLLOWING", col1_x, y1, col_w)
     CARD_H = 64
-    for i, member in enumerate(companions):
+    card_step = CARD_H + 6
+    visible_count = max(1, (content_h - (y1 - content_y) + 6) // card_step)
+    first_visible = max(0, min(sel - visible_count + 1, len(followers) - visible_count))
+    for i in range(first_visible, min(len(followers), first_visible + visible_count)):
+        member = followers[i]
         rect = pygame.Rect(col1_x, y1, col_w, CARD_H)
         pygame.draw.rect(surf, _BG_SELECTED if i == sel else _BG_SLOT, rect, border_radius=5)
         pygame.draw.rect(surf, _GLOW_SEL if i == sel else _BORDER, rect, 2 if i == sel else 1, border_radius=5)
         surf.blit(_get_sprite(member.char, 40), (rect.x + 6, rect.y + 6))
         _blit(surf, fSm, member.name, member.color, rect.x + 54, rect.y + 6)
-        _blit(surf, fSm, f"Lv {member.level} {member.companion_class.name}", _TEXT_DIM, rect.x + 54, rect.y + 24)
+        if isinstance(member, CombatCompanion):
+            subtitle = f"Lv {member.level} {member.companion_class.name}"
+        elif member in game.companions:
+            subtitle = "Escort"
+        else:
+            subtitle = "Summon"
+        _blit(surf, fSm, subtitle, _TEXT_DIM, rect.x + 54, rect.y + 24)
         _draw_hp_bar(surf, fSm, rect.x + 54, rect.y + 42, rect.w - 62, 14,
                      member.hp, member.max_hp, getattr(member, "is_downed", False))
         game._party_card_rects[i] = rect
-        y1 += CARD_H + 6
-    if not companions:
-        _blit(surf, fSm, "No companions recruited.", _TEXT_DIM, col1_x, y1)
+        y1 += card_step
+    if not followers:
+        _blit(surf, fSm, "No followers currently.", _TEXT_DIM, col1_x, y1)
         y1 += fSm.get_linesize() + 6
 
     # ── Column 2: Companion sheet ────────────────────────────────────────
     y2 = content_y + 8
-    if companion is None:
-        y2 = _section_label(surf, fSec, "COMPANION", col2_x, y2, col_w)
-        _blit_wrap(surf, fSm, "Recruit a companion at a tavern to manage their gear here.",
-                   _TEXT_DIM, col2_x, y2, col_w)
+    if selected is None:
+        y2 = _section_label(surf, fSec, "FOLLOWER", col2_x, y2, col_w)
+        _blit_wrap(surf, fSm, "No follower selected.", _TEXT_DIM, col2_x, y2, col_w)
+    elif companion is None:
+        y2 = _section_label(surf, fSec, "FOLLOWER", col2_x, y2, col_w)
+        follower_type = "Escort" if selected in game.companions else "Summon"
+        y2 = _info_row(surf, fSm, fN, "Name", selected.name, selected.color, col2_x, y2, col_w)
+        y2 = _info_row(surf, fSm, fN, "Type", follower_type, _TEXT_BRIGHT, col2_x, y2, col_w)
+        if follower_type == "Escort":
+            status = "Escorting to an inn"
+        elif getattr(selected, "duration", 0):
+            status = f"{selected.turns_left} turns remaining"
+        else:
+            status = "Following"
+        y2 = _info_row(surf, fSm, fN, "Status", status, _TEXT_BRIGHT, col2_x, y2, col_w)
+        y2 += 6
+        _draw_hp_bar(surf, fSm, col2_x, y2, col_w, 14, selected.hp, selected.max_hp)
     else:
         downed = getattr(companion, "is_downed", False)
         y2 = _section_label(surf, fSec, "IDENTITY", col2_x, y2, col_w)
@@ -1152,3 +1176,6 @@ def render_party_menu(game):
         else:
             text, color = "Enter to equip", _GREEN
         _blit_center(surf, fSm, text, color, col3_x + col_w // 2, detail_y + detail_h + 4)
+    elif companion is None:
+        _blit_center(surf, fSm, "Select a combat companion to equip gear.",
+                     _TEXT_DIM, col3_x + col_w // 2, detail_y + detail_h + 4)

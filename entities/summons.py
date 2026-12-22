@@ -41,6 +41,8 @@ class SummonedEntity(NPC):
     """
     Base class for any entity summoned by a player ability.
     """
+    follows_player = False
+
     def __init__(self, x, y, char, name, color, owner, duration=0):
         super().__init__(x, y, char, name, color)
         self.owner = owner  # The player or entity that summoned this
@@ -179,6 +181,7 @@ class EscortCompanion(SummonedEntity):
     this class only carries them, it doesn't decide what an escort is
     worth or how it's paid out.
     """
+    follows_player = True
 
     #: How close a companion tries to stay to the player before it
     #: bothers pathfinding closer -- 1 keeps them adjacent without the
@@ -516,6 +519,8 @@ class Imp(SummonedEntity):
     A small devil imp summoned by the Wizard's Summon Imp ability.
     It can attack enemies and defend its summoner.
     """
+    follows_player = True
+
     def __init__(self, x, y, owner, hp=10, attack_power=2, proficiency_bonus=2):
         super().__init__(x, y, 'IM', 'Imp', (180, 50, 50), owner, duration=60)  # Lasts 60 turns (1 hour)
         self.hp = hp
@@ -709,6 +714,8 @@ class Celestial(SummonedEntity):
     A celestial spirit summoned by the Cleric's Summon Celestial ability.
     It can heal allies and smite enemies with radiant energy.
     """
+    follows_player = True
+
     def __init__(self, x, y, owner, hp=20, proficiency_bonus=2, attack_power=4,):
         super().__init__(x, y, 'CS', 'Celestial Spirit', (255, 255, 200), owner, duration=160)  # Lasts 160 turns (16 minutes)
         self.hp = hp
@@ -896,6 +903,8 @@ class SpiritualWeaponEntity(SummonedEntity):
     A spectral weapon summoned by the Cleric's Spiritual Weapon ability.
     It can attack enemies with force damage.
     """
+    follows_player = True
+
     def __init__(self, x, y, owner, hp=1, proficiency_bonus=2, attack_power=5):
         super().__init__(x, y, 'sw', 'Spiritual Weapon', (200, 200, 255), owner, duration=50)  # Lasts 50 turns (5 minutes)
         self.hp = hp
@@ -1083,6 +1092,8 @@ class AnimalCompanion(SummonedEntity):
     mixin -- see Imp/Celestial above), re-flavored for a wolf and with
     a bite attack instead of a sting/smite.
     """
+    follows_player = True
+
     def __init__(self, x, y, owner, hp=14, attack_power=3, proficiency_bonus=2):
         super().__init__(x, y, 'WF', 'Wolf Companion', (140, 110, 80), owner, duration=0)  # Permanent until dismissed or slain
         self.hp = hp

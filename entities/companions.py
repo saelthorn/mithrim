@@ -879,6 +879,7 @@ class CombatCompanion(SummonedEntity):
     #: Same reasoning as EscortCompanion.FOLLOW_DISTANCE -- how close a
     #: companion tries to stay to its owner before pathfinding closer.
     FOLLOW_DISTANCE = 1
+    follows_player = True
 
     #: How far (in tiles) a companion will voluntarily leave its owner
     #: to chase down a target -- mirrors Imp/Celestial's hardcoded 8.

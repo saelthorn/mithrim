@@ -26,7 +26,7 @@ class GameState:
     CHEST_MENU = "chest_menu"  # Locked chest interaction menu
     SHOP_MENU  = "shop_menu"   # Merchant shop overlay
     INNKEEPER_MENU = "innkeeper_menu"  # Innkeeper's Buy Food / Rest for the Night choice menu
-    PARTY_MENU = "party_menu"  # G -- party screen: companion HP/mood and equipment
+    PARTY_MENU = "party_menu"  # G -- follower roster and companion equipment
     COMPANION_MENU = "companion_menu"  # A recruited CombatCompanion's stance/dismiss choice menu
     RECRUIT_MENU = "recruit_menu"  # A tavern patron's hire/decline choice menu
     REST_MENU = "rest_menu"  # Player short rest / long rest choice menu
@@ -3984,11 +3984,12 @@ class Game:
             self._companion_menu_target = None
 
     def open_party_menu(self):
-        if not self.combat_companions:
+        followers = self.following_npcs()
+        if not followers:
             self.message_log.add_message("You have no companions.", (150, 150, 150))
             return
         self._remember_menu_return_state()
-        self.selected_party_index = min(self.selected_party_index, len(self.combat_companions) - 1)
+        self.selected_party_index = min(self.selected_party_index, len(followers) - 1)
         self.selected_party_gear_index = 0
         self.game_state = GameState.PARTY_MENU
 
@@ -4011,9 +4012,34 @@ class Game:
             if CombatCompanion.equipment_slot_for(item) is not None
         ]
 
+    def following_npcs(self):
+        """Return active player-owned NPCs that follow the player."""
+        candidates = (
+            list(self.combat_companions)
+            + list(self.companions)
+            + [entity for entity in self.entities if isinstance(entity, SummonedEntity)]
+        )
+        followers = []
+        seen = set()
+        for entity in candidates:
+            if id(entity) in seen:
+                continue
+            seen.add(id(entity))
+            if (
+                getattr(entity, "follows_player", False)
+                and getattr(entity, "owner", None) is self.player
+                and getattr(entity, "alive", True)
+                and not getattr(entity, "dismissed", False)
+            ):
+                followers.append(entity)
+        return followers
+
     def _selected_party_companion(self):
-        if 0 <= self.selected_party_index < len(self.combat_companions):
-            return self.combat_companions[self.selected_party_index]
+        followers = self.following_npcs()
+        if 0 <= self.selected_party_index < len(followers):
+            companion = followers[self.selected_party_index]
+            if isinstance(companion, CombatCompanion):
+                return companion
         return None
 
     def _equip_selected_party_gear(self):
@@ -4025,7 +4051,7 @@ class Game:
         self.selected_party_gear_index = max(0, min(self.selected_party_gear_index, len(self.party_gear_items()) - 1))
 
     def handle_party_menu_input(self, key):
-        party_size = len(self.combat_companions)
+        party_size = len(self.following_npcs())
         if key in (pygame.K_ESCAPE, pygame.K_g):
             self.close_party_menu()
             return
@@ -4039,20 +4065,21 @@ class Game:
         if party_size == 0:
             return
 
+        companion = self._selected_party_companion()
         gear_count = len(self.party_gear_items())
         if key in (pygame.K_LEFT, pygame.K_a):
             self.selected_party_index = (self.selected_party_index - 1) % party_size
         elif key in (pygame.K_RIGHT, pygame.K_d):
             self.selected_party_index = (self.selected_party_index + 1) % party_size
-        elif key in (pygame.K_UP, pygame.K_w) and gear_count:
+        elif key in (pygame.K_UP, pygame.K_w) and companion and gear_count:
             self.selected_party_gear_index = (self.selected_party_gear_index - 1) % gear_count
-        elif key in (pygame.K_DOWN, pygame.K_s) and gear_count:
+        elif key in (pygame.K_DOWN, pygame.K_s) and companion and gear_count:
             self.selected_party_gear_index = (self.selected_party_gear_index + 1) % gear_count
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) and companion:
             self._equip_selected_party_gear()
-        elif pygame.K_1 <= key <= pygame.K_6:
+        elif pygame.K_1 <= key <= pygame.K_6 and companion:
             slot_key = PARTY_SLOTS[key - pygame.K_1][0]
-            self._selected_party_companion().unequip_slot(slot_key, self)
+            companion.unequip_slot(slot_key, self)
 
     def handle_party_menu_click(self, button, pos):
         if button != 1:
