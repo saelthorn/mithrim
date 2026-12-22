@@ -11,7 +11,7 @@ from world.world_time import TimeUnit
 
 PLAYABLE_STATES = (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
 SPAWN_STATES = (GameState.DUNGEON, GameState.OVERWORLD)
-TABS = ("Time", "Player", "Items", "Monsters", "Weather")
+TABS = ("Time", "Player", "Items", "Monsters", "Weather", "Debug")
 VISIBLE_ROWS = 14
 
 
@@ -78,7 +78,7 @@ class DebugMenu:
     def _refresh(self):
         builders = (
             self._time_entries, self._player_entries, self._item_entries,
-            self._monster_entries, self._weather_entries,
+            self._monster_entries, self._weather_entries, self._debug_entries,
         )
         self.entries = builders[self.tab]()
 
@@ -157,6 +157,10 @@ class DebugMenu:
             for kind in WEATHER_TYPES
         ]
 
+    def _debug_entries(self):
+        state = "ON" if self.game.debug_show_pathfinding else "OFF"
+        return [(f"NPC/companion paths: {state}", self._toggle_pathfinding)]
+
     # -- actions ------------------------------------------------------------
 
     def _open_folder(self, folder):
@@ -186,6 +190,12 @@ class DebugMenu:
         self.game.weather_system.set_weather(kind)
         self._refresh()
         self._log(f"weather set to {kind}.")
+
+    def _toggle_pathfinding(self):
+        self.game.debug_show_pathfinding = not self.game.debug_show_pathfinding
+        self._refresh()
+        state = "ON" if self.game.debug_show_pathfinding else "OFF"
+        self._log(f"NPC/companion pathfinding overlay {state}.")
 
     def _level_up(self, levels):
         player = self.game.player

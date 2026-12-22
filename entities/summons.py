@@ -48,6 +48,8 @@ class SummonedEntity(NPC):
         self.turns_left = duration
         self.blocks_movement = True # Most summons block movement
         self.alive = True # Summons start alive
+        self._debug_path = None
+        self._owner_path = None
         self.hp = 1 # Summons might have very low HP or be invulnerable
         self.max_hp = 1
         self.attack_power = 0 # Most summons don't attack by default
@@ -65,6 +67,70 @@ class SummonedEntity(NPC):
         # Default behavior: do nothing or move randomly
         # Specific summons (like a combat pet) would have their own logic here.
         pass
+
+    def _can_follow_step_to(self, x, y, game_map, game_instance):
+        if not game_map.is_walkable(x, y):
+            return False
+        return not any(
+            entity is not self and entity.x == x and entity.y == y
+            and getattr(entity, "blocks_movement", False)
+            for entity in game_instance.entities
+        )
+
+    def _follow_owner(self, game_map, game_instance):
+        """Follow one cached A* route around obstacles before replanning."""
+        if _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y) <= 1:
+            self._owner_path = None
+            self._debug_path = None
+            return False
+
+        replan = bool(self._owner_path)
+        if self._owner_path and self._owner_path[0] == (self.x, self.y):
+            if len(self._owner_path) > 1:
+                next_x, next_y = self._owner_path[1]
+                if self._can_follow_step_to(next_x, next_y, game_map, game_instance):
+                    self.x, self.y = next_x, next_y
+                    self._owner_path = self._owner_path[1:]
+                    self._debug_path = self._owner_path
+                    return True
+            self._owner_path = None
+            self._debug_path = None
+        elif self._owner_path:
+            self._owner_path = None
+            self._debug_path = None
+
+        dx = (self.owner.x > self.x) - (self.owner.x < self.x)
+        dy = (self.owner.y > self.y) - (self.owner.y < self.y)
+        next_x, next_y = self.x + dx, self.y + dy
+        if not replan and self._can_follow_step_to(next_x, next_y, game_map, game_instance):
+            self.x, self.y = next_x, next_y
+            self._owner_path = None
+            self._debug_path = None
+            return True
+
+        blocking_entities = [
+            entity for entity in game_instance.entities
+            if entity is self.owner or getattr(entity, "blocks_movement", False)
+        ]
+        path = astar(
+            game_map, (self.x, self.y), (self.owner.x, self.owner.y),
+            entities=blocking_entities, moving_entity=self,
+            max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
+        )
+        if not path or len(path) < 2:
+            self._owner_path = None
+            self._debug_path = None
+            return False
+
+        next_x, next_y = path[1]
+        if not self._can_follow_step_to(next_x, next_y, game_map, game_instance):
+            self._owner_path = None
+            self._debug_path = path
+            return False
+        self.x, self.y = next_x, next_y
+        self._owner_path = path[1:]
+        self._debug_path = self._owner_path
+        return True
 
     def tick_duration(self, game_instance):
         """Decrements the summon's duration each turn."""
@@ -205,11 +271,31 @@ class EscortCompanion(SummonedEntity):
         if not self.alive:
             return
 
+        self._debug_path = None
         distance_to_player = _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y)
         if distance_to_player <= self.FOLLOW_DISTANCE:
+            self._owner_path = None
+            self._debug_path = None
             return  # Close enough -- let the player lead
 
-        if self._step_toward(game_map, game_instance, self.owner.x, self.owner.y):
+        replan = bool(self._owner_path)
+        if self._owner_path and self._owner_path[0] == (self.x, self.y):
+            if len(self._owner_path) > 1:
+                next_x, next_y = self._owner_path[1]
+                if self._is_free(next_x, next_y, game_map, game_instance):
+                    self.x, self.y = next_x, next_y
+                    self._owner_path = self._owner_path[1:]
+                    self._debug_path = self._owner_path
+                    return
+            self._owner_path = None
+            self._debug_path = None
+        elif self._owner_path:
+            self._owner_path = None
+            self._debug_path = None
+
+        if not replan and self._step_toward(game_map, game_instance, self.owner.x, self.owner.y):
+            self._owner_path = None
+            self._debug_path = None
             return
 
         self._pathfind_toward(game_map, game_instance, self.owner.x, self.owner.y)
@@ -289,14 +375,30 @@ class EscortCompanion(SummonedEntity):
         Imp.take_turn()'s Priority 2), only actually invoked on the
         turns _step_toward() couldn't resolve on its own.
         """
-        path = astar(game_map, (self.x, self.y), (target_x, target_y),
-                     max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS)
+        blocking_entities = [
+            entity for entity in game_instance.entities
+            if entity is self.owner
+            or isinstance(entity, EscortCompanion)
+            or getattr(entity, "blocks_movement", False)
+        ]
+        path = astar(
+            game_map, (self.x, self.y), (target_x, target_y),
+            entities=blocking_entities, moving_entity=self,
+            max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
+        )
         if not path or len(path) < 2:
+            self._owner_path = None
+            self._debug_path = None
             return  # No route to the player right now (e.g. a closed door between them)
 
         next_x, next_y = path[1]
         if self._is_free(next_x, next_y, game_map, game_instance):
             self.x, self.y = next_x, next_y
+            self._owner_path = path[1:]
+            self._debug_path = self._owner_path
+        else:
+            self._owner_path = None
+            self._debug_path = path
 
     def complete_escort(self, game_instance):
         """
@@ -485,6 +587,7 @@ class Imp(SummonedEntity):
         if not self.alive:
             return
 
+        self._debug_path = None
         # Find all adjacent enemies (melee range - distance of 1)
         adjacent_enemies = []
         for entity in game_instance.entities:
@@ -550,37 +653,8 @@ class Imp(SummonedEntity):
                         print(f"[DEBUG] Imp moved to ({self.x}, {self.y}) toward enemy")
                         return
 
-        # Priority 3: If not adjacent to player, move towards the player
-        distance_to_player = _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y)
-        
-        if distance_to_player > 1:
-            dx = 0
-            dy = 0
-            if self.owner.x < self.x:
-                dx = -1
-            elif self.owner.x > self.x:
-                dx = 1
-            if self.owner.y < self.y:
-                dy = -1
-            elif self.owner.y > self.y:
-                dy = 1
-            
-            new_x = self.x + dx
-            new_y = self.y + dy
-            
-            
-            if game_map.is_walkable(new_x, new_y):
-                # Check if blocked by another entity
-                blocked = False
-                for entity in game_instance.entities:
-                    if entity.x == new_x and entity.y == new_y and entity.blocks_movement:
-                        blocked = True
-                        break
-                if not blocked:
-                    self.x = new_x
-                    self.y = new_y
-            else:
-                print(f"[DEBUG] Target tile ({new_x}, {new_y}) not walkable")
+        # Priority 3: Follow the player, pathfinding around blocked steps.
+        self._follow_owner(game_map, game_instance)
 
     def attack_enemy(self, target, game_instance):
         """Imp attacks an adjacent enemy."""
@@ -705,6 +779,7 @@ class Celestial(SummonedEntity):
         if not self.alive:
             return
         
+        self._debug_path = None
         # Find all adjacent enemies (melee range - distance of 1)
         adjacent_enemies = []
         for entity in game_instance.entities:
@@ -767,37 +842,8 @@ class Celestial(SummonedEntity):
                         self.y = next_y
                         return
                     
-        # Priority 3: If not adjacent to player, move towards the player
-        distance_to_player = _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y)
-
-        if distance_to_player > 1:
-            dx = 0
-            dy = 0
-            if self.owner.x < self.x:
-                dx = -1
-            elif self.owner.x > self.x:
-                dx = 1
-            if self.owner.y < self.y:
-                dy = -1
-            elif self.owner.y > self.y:
-                dy = 1
-
-            new_x = self.x + dx
-            new_y = self.y + dy
-
-
-            if game_map.is_walkable(new_x, new_y):
-                # Check if blocked by another entity
-                blocked = False
-                for entity in game_instance.entities:
-                    if entity.x == new_x and entity.y == new_y and entity.blocks_movement:
-                        blocked = True
-                        break
-                if not blocked:
-                    self.x = new_x
-                    self.y = new_y
-            else:
-                print(f"[DEBUG] Target tile ({new_x}, {new_y}) not walkable")
+        # Priority 3: Follow the player, pathfinding around blocked steps.
+        self._follow_owner(game_map, game_instance)
 
     def attack_enemy(self, target, game_instance):
         """Celestial Spirit attacks an adjacent enemy."""
@@ -921,6 +967,7 @@ class SpiritualWeaponEntity(SummonedEntity):
         if not self.alive:
             return
         
+        self._debug_path = None
         adjacent_enemies = []
         for entity in game_instance.entities:
             if entity == self or entity == self.owner or not hasattr(entity, 'alive') or not entity.alive or isinstance(entity, SummonedEntity):
@@ -975,34 +1022,7 @@ class SpiritualWeaponEntity(SummonedEntity):
                         self.y = next_y       
                         return
 
-        distance_to_player = _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y)
-
-        if distance_to_player > 1:
-            dx = 0
-            dy = 0
-            if self.owner.x < self.x:
-                dx = -1
-            elif self.owner.x > self.x:
-                dx = 1
-            if self.owner.y < self.y:
-                dy = -1
-            elif self.owner.y > self.y:
-                dy = 1
-
-            new_x = self.x + dx
-            new_y = self.y + dy
-
-            if game_map.is_walkable(new_x, new_y):
-                blocked = False
-                for entity in game_instance.entities:
-                    if entity.x == new_x and entity.y == new_y and entity.blocks_movement:
-                        blocked = True
-                        break
-                if not blocked:
-                    self.x = new_x
-                    self.y = new_y
-            else:
-                print(f"[DEBUG] Target tile ({new_x}, {new_y}) not walkable")
+        self._follow_owner(game_map, game_instance)
 
     def attack_enemy(self, target, game_instance):
         """Spiritual Weapon attacks an adjacent enemy."""
@@ -1135,6 +1155,7 @@ class AnimalCompanion(SummonedEntity):
         if not self.alive:
             return
 
+        self._debug_path = None
         # Find all adjacent enemies (melee range - distance of 1)
         adjacent_enemies = []
         for entity in game_instance.entities:
@@ -1190,35 +1211,8 @@ class AnimalCompanion(SummonedEntity):
                         self.y = next_y
                         return
 
-        # Priority 3: If not adjacent to owner, move towards the owner
-        distance_to_player = _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y)
-
-        if distance_to_player > 1:
-            dx = 0
-            dy = 0
-            if self.owner.x < self.x:
-                dx = -1
-            elif self.owner.x > self.x:
-                dx = 1
-            if self.owner.y < self.y:
-                dy = -1
-            elif self.owner.y > self.y:
-                dy = 1
-
-            new_x = self.x + dx
-            new_y = self.y + dy
-
-            if game_map.is_walkable(new_x, new_y):
-                blocked = False
-                for entity in game_instance.entities:
-                    if entity.x == new_x and entity.y == new_y and entity.blocks_movement:
-                        blocked = True
-                        break
-                if not blocked:
-                    self.x = new_x
-                    self.y = new_y
-            else:
-                print(f"[DEBUG] Target tile ({new_x}, {new_y}) not walkable")
+        # Priority 3: Follow the owner, pathfinding around blocked steps.
+        self._follow_owner(game_map, game_instance)
 
     def attack_enemy(self, target, game_instance):
         """The wolf companion bites an adjacent enemy."""

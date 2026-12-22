@@ -996,6 +996,8 @@ class CombatCompanion(SummonedEntity):
         self._travel_path = None
         self._travel_path_target = None
         self._debug_path = None
+        self._companion_path = None
+        self._companion_path_target = None
         self._wander_cooldown = 0
 
         # -- Ability scores (base values; apply_race() below adds racial bonuses) --
@@ -1714,15 +1716,34 @@ class CombatCompanion(SummonedEntity):
                 return True
         return False
 
-    def _pathfind_toward(self, game_map, game_instance, target_x, target_y):
+    def _clear_companion_path(self):
+        self._companion_path = None
+        self._companion_path_target = None
+        self._debug_path = None
+
+    def _pathfind_toward(self, game_map, game_instance, target_x, target_y, path_key=None):
         """A* fallback for when _step_toward() is blocked, reusing
         pathfinding.py's own entity-awareness (entities=/moving_entity=)
         rather than re-deriving blocked tiles by hand. Capped at
         SUMMON_PATHFINDING_MAX_EXPANSIONS like every other summon's
-        search (see that constant's docstring in summons.py). Returns
-        True if it moved."""
+        search (see that constant's docstring in summons.py). Continues
+        a valid cached route rather than recalculating the shortest path
+        after every step."""
         if is_restrained(self):
             return False  # speed 0 -- see core/status_effects.py's Restrained
+
+        route_key = path_key if path_key is not None else (target_x, target_y)
+        if self._companion_path_target == route_key and self._companion_path:
+            if self._companion_path[0] == (self.x, self.y) and len(self._companion_path) > 1:
+                next_x, next_y = self._companion_path[1]
+                if self._is_free(next_x, next_y, game_map, game_instance):
+                    self.x, self.y = next_x, next_y
+                    self._companion_path = self._companion_path[1:]
+                    self._debug_path = self._companion_path
+                    return True
+            self._clear_companion_path()
+        elif self._companion_path:
+            self._clear_companion_path()
 
         path = astar(
             game_map, (self.x, self.y), (target_x, target_y),
@@ -1730,23 +1751,37 @@ class CombatCompanion(SummonedEntity):
             max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
         )
         if not path or len(path) < 2:
+            self._clear_companion_path()
             return False
         next_x, next_y = path[1]
         if not self._is_free(next_x, next_y, game_map, game_instance):
+            self._clear_companion_path()
             return False
         self.x, self.y = next_x, next_y
+        self._companion_path = path[1:]
+        self._companion_path_target = route_key
+        self._debug_path = self._companion_path
         return True
 
-    def _approach(self, game_map, game_instance, target_x, target_y):
+    def _approach(self, game_map, game_instance, target_x, target_y, path_key=None):
         """Close the distance to (target_x, target_y) by one tile this
         turn -- shared by melee's "chase the nearest enemy", ranged's
         "close in for a shot", and _follow_owner() below. Range/LOS is
         re-checked fresh every turn by the caller, so a ranged
         companion that comes into range mid-approach simply stops
         advancing and starts shooting on its next turn instead."""
+        route_key = path_key if path_key is not None else (target_x, target_y)
+        if self._companion_path and self._companion_path_target == route_key:
+            return self._pathfind_toward(
+                game_map, game_instance, target_x, target_y, path_key=path_key
+            )
+
+        self._clear_companion_path()
         if self._step_toward(game_map, game_instance, target_x, target_y):
             return True
-        return self._pathfind_toward(game_map, game_instance, target_x, target_y)
+        return self._pathfind_toward(
+            game_map, game_instance, target_x, target_y, path_key=path_key
+        )
 
     def _kite_away_from(self, threat, game_map, game_instance):
         """Step away from an adjacent melee threat instead of standing
@@ -1763,8 +1798,11 @@ class CombatCompanion(SummonedEntity):
         """No enemies to fight -- catch up to the owner, same shape as
         EscortCompanion.take_turn()'s tail end."""
         if _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y) <= self.FOLLOW_DISTANCE:
+            self._clear_companion_path()
             return
-        self._approach(game_map, game_instance, self.owner.x, self.owner.y)
+        self._approach(
+            game_map, game_instance, self.owner.x, self.owner.y, path_key="owner"
+        )
 
     # -- turn AI: attacks -------------------------------------------------
 
@@ -2197,6 +2235,7 @@ class CombatCompanion(SummonedEntity):
         if not self.alive:
             return
 
+        self._debug_path = None
         if self.heal_cooldown > 0:
             self.heal_cooldown -= 1
 

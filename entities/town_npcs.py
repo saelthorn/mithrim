@@ -230,7 +230,7 @@ class TownNPC(NPC):
         # and replanned rather than silently followed anyway.
         self._travel_path = None
         self._travel_path_target = None
-        # Same list, purely for the F9 debug overlay (see game.py's
+        # Same list, purely for the debug-menu overlay (see game.py's
         # render_tile_highlights()) -- not read by any movement logic
         # itself. Kept as its own attribute (rather than reading
         # _travel_path directly at render time) so it can be explicitly
@@ -988,7 +988,7 @@ class TownNPC(NPC):
         shortest path can disagree about which direction is correct
         near an L-shaped corridor or an offset doorway, and because the
         greedy step almost always finds *some* legal tile to move to,
-        astar() rarely got consulted to correct course -- so the F9
+        astar() rarely got consulted to correct course -- so the debug
         overlay could show a perfectly good route that the NPC was
         never actually following.
 
