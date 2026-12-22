@@ -3989,10 +3989,20 @@ class Game:
         if not self.combat_companions:
             self.message_log.add_message("You have no companions.", (150, 150, 150))
             return
-        self._previous_game_state = self.game_state
+        self._remember_menu_return_state()
         self.selected_party_index = min(self.selected_party_index, len(self.combat_companions) - 1)
         self.selected_party_gear_index = 0
         self.game_state = GameState.PARTY_MENU
+
+    def _remember_menu_return_state(self):
+        menu_states = (
+            GameState.INVENTORY,
+            GameState.INVENTORY_MENU,
+            GameState.CHARACTER_MENU,
+            GameState.PARTY_MENU,
+        )
+        if self.game_state not in menu_states and self.game_state != GameState.TARGETING:
+            self._previous_game_state = self.game_state
 
     def close_party_menu(self):
         self.game_state = self._previous_game_state
@@ -4020,6 +4030,13 @@ class Game:
         party_size = len(self.combat_companions)
         if key in (pygame.K_ESCAPE, pygame.K_g):
             self.close_party_menu()
+            return
+        if key == pygame.K_i:
+            self.selected_inventory_item = None
+            self.game_state = GameState.INVENTORY
+            return
+        if key == pygame.K_c:
+            self.game_state = GameState.CHARACTER_MENU
             return
         if party_size == 0:
             return
@@ -6739,6 +6756,8 @@ class Game:
                             self.selected_inventory_item = None
                             self.message_log.add_message("Returning to Inventory.", (100, 200, 255))
                         else:  # If not in inventory, open it
+                            self._remember_menu_return_state()
+                            self.selected_inventory_item = None
                             self.game_state = GameState.INVENTORY  # Open inventory
                             self.message_log.add_message("Opening Inventory...", (100, 200, 255))
                         return True  # Consume event, don't process other game states          
@@ -6791,12 +6810,19 @@ class Game:
                             self.game_state = self._previous_game_state
                             self.message_log.add_message("Closing Character Menu.", (100, 200, 255))
                         else: # If not in character menu, open it
+                            self._remember_menu_return_state()
+                            self.selected_inventory_item = None
                             self.game_state = GameState.CHARACTER_MENU
                             self.message_log.add_message("Opening Character Menu...", (100, 200, 255))
                         return True # Consume event, don't process other game states  
 
                     if event.key == pygame.K_g and not self.message_log.show_input_area:
-                        if self.game_state in (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN):
+                        if self.game_state in (
+                            GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN,
+                            GameState.INVENTORY, GameState.INVENTORY_MENU,
+                            GameState.CHARACTER_MENU,
+                        ):
+                            self.selected_inventory_item = None
                             self.open_party_menu()
                             return True
 

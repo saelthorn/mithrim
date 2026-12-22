@@ -363,6 +363,12 @@ MOOD_ATTACK_PENALTY = {
 #: taking a normal turn -- see CombatCompanion._attempt_mutiny().
 MOOD_MUTINY_CHANCE = 0.08
 
+#: Penalties for wielding/wearing gear outside a companion's proficiencies --
+#: same values player.py applies (weapon: to attack roll and damage; armor
+#: pieces: to AC, per piece).
+NONPROFICIENT_WEAPON_PENALTY = -8
+NONPROFICIENT_ARMOR_PENALTY = -4
+
 #: Turns of passive decay before a non-Neutral mood steps back one tier
 #: -- see CombatCompanion.take_turn()'s mood_recovery_timer handling.
 MOOD_RECOVERY_TURNS = 30
@@ -1254,13 +1260,13 @@ class CombatCompanion(SummonedEntity):
 
         base_ac = 10 + self.get_ability_modifier(self.dexterity)
         if self.equipped_armor:
-            base_ac += self.equipped_armor.ac_bonus
+            base_ac += self.equipped_armor.ac_bonus + self.proficiency_penalty(self.equipped_armor)
         if self.equipped_off_hand:
             base_ac += self.equipped_off_hand.ac_bonus
         if self.equipped_helmet:
-            base_ac += self.equipped_helmet.ac_bonus
+            base_ac += self.equipped_helmet.ac_bonus + self.proficiency_penalty(self.equipped_helmet)
         if self.equipped_boots:
-            base_ac += self.equipped_boots.ac_bonus
+            base_ac += self.equipped_boots.ac_bonus + self.proficiency_penalty(self.equipped_boots)
         self.armor_class = base_ac
 
         primary_score = getattr(self, self.primary_stat)
@@ -1270,6 +1276,9 @@ class CombatCompanion(SummonedEntity):
         if self.equipped_weapon:
             self.attack_power += self.equipped_weapon.damage_modifier
             self.attack_bonus += self.equipped_weapon.attack_bonus
+            weapon_penalty = self.proficiency_penalty(self.equipped_weapon)
+            self.attack_power += weapon_penalty
+            self.attack_bonus += weapon_penalty
         # Every equipment slot in items.py -- not just weapons -- carries
         # its own attack_bonus (a heavier shield or plate armor imposes a
         # penalty; studded leather grants a small bonus; see
@@ -1328,9 +1337,6 @@ class CombatCompanion(SummonedEntity):
             return None, "not wearable by a companion"
 
         if slot == "weapon":
-            category = self._category_of(item, WEAPON_CATEGORIES)
-            if category not in self.weapon_proficiencies and category not in self.class_weapon_proficiencies:
-                return None, "not proficient"
             is_bow = (getattr(item, "category", None) or "").lower() == "bow"
             if is_bow != (self.ammo_item_name is not None):
                 return None, "doesn't suit its fighting style"
@@ -1339,12 +1345,44 @@ class CombatCompanion(SummonedEntity):
         elif slot == "off_hand":
             if self.equipped_weapon and self.equipped_weapon.is_two_handed:
                 return None, "hands full with a two-handed weapon"
-        elif slot in ("armor", "helmet", "boots"):
-            category = self._category_of(item, ARMOR_CATEGORIES)
-            if category is not None and category not in self.armor_proficiencies \
-                    and category not in self.class_armor_proficiencies:
-                return None, "not proficient"
         return slot, None
+
+    def _is_default_gear(self, item):
+        cls = self.companion_class
+        return any(
+            default is not None and default.name == item.name
+            for default in (cls.weapon, cls.armor, cls.off_hand, cls.boots, cls.focus)
+        )
+
+    def is_proficient_with(self, item):
+        if self._is_default_gear(item):
+            return True
+        slot = self.equipment_slot_for(item)
+        if slot == "weapon":
+            proficiencies = set(self.weapon_proficiencies) | set(self.class_weapon_proficiencies)
+            if self._category_of(item, WEAPON_CATEGORIES) in proficiencies:
+                return True
+            name = item.name.lower().replace(" ", "")
+            return any(p.lower().replace(" ", "") in name for p in proficiencies)
+        if slot in ("armor", "helmet", "boots"):
+            category = self._category_of(item, ARMOR_CATEGORIES)
+            return category is None or category in (self.armor_proficiencies + self.class_armor_proficiencies)
+        return True
+
+    def proficiency_penalty(self, item):
+        if item is None or self.is_proficient_with(item):
+            return 0
+        if self.equipment_slot_for(item) == "weapon":
+            return NONPROFICIENT_WEAPON_PENALTY
+        return NONPROFICIENT_ARMOR_PENALTY
+
+    def equip_note(self, item):
+        penalty = self.proficiency_penalty(item)
+        if not penalty:
+            return None
+        if self.equipment_slot_for(item) == "weapon":
+            return f"Not proficient: {penalty} attack & damage"
+        return f"Not proficient: {penalty} AC"
 
     def equip_item(self, item, game_instance):
         slot, reason = self.check_equip(item)
@@ -1363,6 +1401,9 @@ class CombatCompanion(SummonedEntity):
         setattr(self, attr, item)
         self._recalculate_stats()
         log.add_message(f"{self.name} equips {item.name}.", self.color)
+        note = self.equip_note(item)
+        if note:
+            log.add_message(f"{item.name}: {note}.", (255, 100, 100))
         return True
 
     def unequip_slot(self, slot, game_instance):
@@ -1930,8 +1971,9 @@ class CombatCompanion(SummonedEntity):
         with a Cleric's mace flavor.
         """
         weapon = self.equipped_weapon
-        unarmed_bonus = self.effective_attack_bonus - (weapon.attack_bonus if weapon else 0)
-        unarmed_power = max(0, self.attack_power - (weapon.damage_modifier if weapon else 0))
+        penalty = self.proficiency_penalty(weapon)
+        unarmed_bonus = self.effective_attack_bonus - (weapon.attack_bonus if weapon else 0) - penalty
+        unarmed_power = max(0, self.attack_power - (weapon.damage_modifier if weapon else 0) - penalty)
         self._resolve_attack(
             target, game_instance, unarmed_bonus, unarmed_power,
             "1d4", "bludgeoning", verb="throws a desperate punch",

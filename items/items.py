@@ -165,7 +165,7 @@ class Armor(Item):
         self.category = category
 
 class OffHand(Item):
-    def __init__(self, name, char, color, description, price, ac_bonus=0, attack_bonus=0, spell_bonus=0, damage_dice=None, damage_modifier=0, category=None, remaining_duration=250):
+    def __init__(self, name, char, color, description, price, ac_bonus=0, attack_bonus=0, spell_bonus=0, damage_dice=None, damage_modifier=0, is_two_handed=False, category=None, remaining_duration=250):
         super().__init__(name, char, color, description, price)
         self.ac_bonus = ac_bonus  # Bonus to armor class if it's a shield
         self.attack_bonus = attack_bonus  # Bonus to attack rolls if it's a weapon
@@ -173,6 +173,7 @@ class OffHand(Item):
         self.damage_dice = damage_dice  # Damage dice for one-handed weapons (e.g., "1d6")
         self.damage_modifier = damage_modifier  # Additional damage modifier
         self.category = category
+        self.is_two_handed = is_two_handed
         self.remaining_duration = remaining_duration # For items like torch that have limited duration when equipped
 
     def use(self, user, game_instance):
