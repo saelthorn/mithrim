@@ -1798,11 +1798,13 @@ class CombatCompanion(SummonedEntity):
     def _follow_owner(self, game_map, game_instance):
         """No enemies to fight -- catch up to the owner, same shape as
         EscortCompanion.take_turn()'s tail end."""
-        if _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y) <= self.FOLLOW_DISTANCE:
+        target = game_instance.get_follow_target(self)
+        if _chebyshev_distance(self.x, self.y, target.x, target.y) <= self.FOLLOW_DISTANCE:
             self._clear_companion_path()
             return
+        path_key = "owner" if target is self.owner else ("follower", id(target))
         self._approach(
-            game_map, game_instance, self.owner.x, self.owner.y, path_key="owner"
+            game_map, game_instance, target.x, target.y, path_key=path_key
         )
 
     # -- turn AI: attacks -------------------------------------------------

@@ -52,6 +52,7 @@ class SummonedEntity(NPC):
         self.alive = True # Summons start alive
         self._debug_path = None
         self._owner_path = None
+        self._owner_path_target = None
         self.hp = 1 # Summons might have very low HP or be invulnerable
         self.max_hp = 1
         self.attack_power = 0 # Most summons don't attack by default
@@ -81,7 +82,14 @@ class SummonedEntity(NPC):
 
     def _follow_owner(self, game_map, game_instance):
         """Follow one cached A* route around obstacles before replanning."""
-        if _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y) <= 1:
+        target = game_instance.get_follow_target(self)
+        target_id = id(target)
+        if self._owner_path_target != target_id:
+            self._owner_path = None
+            self._debug_path = None
+            self._owner_path_target = target_id
+
+        if _chebyshev_distance(self.x, self.y, target.x, target.y) <= 1:
             self._owner_path = None
             self._debug_path = None
             return False
@@ -101,8 +109,8 @@ class SummonedEntity(NPC):
             self._owner_path = None
             self._debug_path = None
 
-        dx = (self.owner.x > self.x) - (self.owner.x < self.x)
-        dy = (self.owner.y > self.y) - (self.owner.y < self.y)
+        dx = (target.x > self.x) - (target.x < self.x)
+        dy = (target.y > self.y) - (target.y < self.y)
         next_x, next_y = self.x + dx, self.y + dy
         if not replan and self._can_follow_step_to(next_x, next_y, game_map, game_instance):
             self.x, self.y = next_x, next_y
@@ -112,10 +120,14 @@ class SummonedEntity(NPC):
 
         blocking_entities = [
             entity for entity in game_instance.entities
-            if entity is self.owner or getattr(entity, "blocks_movement", False)
+            if (
+                entity is self.owner
+                or entity is target
+                or getattr(entity, "blocks_movement", False)
+            )
         ]
         path = astar(
-            game_map, (self.x, self.y), (self.owner.x, self.owner.y),
+            game_map, (self.x, self.y), (target.x, target.y),
             entities=blocking_entities, moving_entity=self,
             max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
         )
@@ -265,9 +277,9 @@ class EscortCompanion(SummonedEntity):
         The fix is the same "steer first, path-find only if that fails"
         split SpiritualWeapon already uses in this file for its own
         return-to-owner case: try a plain O(1) step directly toward the
-        player first (covers the overwhelming majority of turns, since
-        overworld terrain is mostly open), and only fall back to a full
-        astar() search -- still available, so a companion never gets
+        current follow target first (covers the overwhelming majority
+        of turns, since overworld terrain is mostly open), and only fall
+        back to a full astar() search -- still available, so a companion never gets
         stuck behind an obstacle the way a pure greedy walker would --
         on the turns where that direct step is actually blocked.
         """
@@ -275,11 +287,18 @@ class EscortCompanion(SummonedEntity):
             return
 
         self._debug_path = None
-        distance_to_player = _chebyshev_distance(self.x, self.y, self.owner.x, self.owner.y)
-        if distance_to_player <= self.FOLLOW_DISTANCE:
+        target = game_instance.get_follow_target(self)
+        target_id = id(target)
+        if self._owner_path_target != target_id:
             self._owner_path = None
             self._debug_path = None
-            return  # Close enough -- let the player lead
+            self._owner_path_target = target_id
+
+        distance_to_target = _chebyshev_distance(self.x, self.y, target.x, target.y)
+        if distance_to_target <= self.FOLLOW_DISTANCE:
+            self._owner_path = None
+            self._debug_path = None
+            return  # Close enough -- let the party lead
 
         replan = bool(self._owner_path)
         if self._owner_path and self._owner_path[0] == (self.x, self.y):
@@ -296,12 +315,12 @@ class EscortCompanion(SummonedEntity):
             self._owner_path = None
             self._debug_path = None
 
-        if not replan and self._step_toward(game_map, game_instance, self.owner.x, self.owner.y):
+        if not replan and self._step_toward(game_map, game_instance, target.x, target.y):
             self._owner_path = None
             self._debug_path = None
             return
 
-        self._pathfind_toward(game_map, game_instance, self.owner.x, self.owner.y)
+        self._pathfind_toward(game_map, game_instance, target.x, target.y)
 
     def _is_free(self, x, y, game_map, game_instance):
         """

@@ -4034,6 +4034,42 @@ class Game:
                 followers.append(entity)
         return followers
 
+    def get_follow_target(self, follower):
+        """Return the player, or a nearer-to-player party member to follow."""
+        owner = getattr(follower, "owner", None)
+        if owner is not self.player or not getattr(follower, "follows_player", False):
+            return owner
+
+        followers = [
+            entity for entity in self.following_npcs()
+            if not getattr(entity, "is_downed", False)
+        ]
+        if (
+            not any(entity is follower for entity in followers)
+            or len(followers) < 2
+        ):
+            return self.player
+
+        follower_distance = _chebyshev_distance(
+            follower.x, follower.y, self.player.x, self.player.y
+        )
+        leaders = [
+            entity for entity in followers
+            if entity is not follower
+            and _chebyshev_distance(entity.x, entity.y, self.player.x, self.player.y)
+            < follower_distance
+        ]
+        if not leaders:
+            return self.player
+
+        return min(
+            leaders,
+            key=lambda entity: (
+                _chebyshev_distance(follower.x, follower.y, entity.x, entity.y),
+                _chebyshev_distance(entity.x, entity.y, self.player.x, self.player.y),
+            ),
+        )
+
     def _selected_party_companion(self):
         followers = self.following_npcs()
         if 0 <= self.selected_party_index < len(followers):
