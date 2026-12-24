@@ -518,6 +518,8 @@ class EncounterVictim(NPC):
             self.rescued = True
             game.floating_texts.append(FloatingText(self.x, self.y, "SAVED!", (100, 255, 150), y_speed=0.5))
             self._give_reward(player, game)
+            if getattr(self, "debug_spawned", False):
+                game.recruit_companion(self, reward_consequences=[], escort_hours=0)
 
     def _give_reward(self, player, game):
         if self.reward_given:

@@ -11,7 +11,7 @@ from world.world_time import TimeUnit
 
 PLAYABLE_STATES = (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
 SPAWN_STATES = (GameState.DUNGEON, GameState.OVERWORLD)
-TABS = ("Time", "Player", "Items", "Monsters", "Weather", "Debug")
+TABS = ("Time", "Player", "Items", "Monsters", "NPCs", "Weather", "Debug")
 VISIBLE_ROWS = 14
 
 
@@ -78,7 +78,8 @@ class DebugMenu:
     def _refresh(self):
         builders = (
             self._time_entries, self._player_entries, self._item_entries,
-            self._monster_entries, self._weather_entries, self._debug_entries,
+            self._monster_entries, self._npc_entries, self._weather_entries,
+            self._debug_entries,
         )
         self.entries = builders[self.tab]()
 
@@ -99,12 +100,15 @@ class DebugMenu:
         ]
 
     def _item_entries(self):
-        node = self._item_tree()
+        return self._tree_entries(self._item_tree())
+
+    def _tree_entries(self, tree):
+        node = tree
         for folder in self.path:
             node = node[folder]
         return [
             (f"{key} >", lambda k=key: self._open_folder(k)) if isinstance(value, dict)
-            else (key, lambda t=value: self._give_item(t))
+            else (key, value if callable(value) else lambda t=value: self._give_item(t))
             for key, value in sorted(node.items())
         ]
 
@@ -156,6 +160,42 @@ class DebugMenu:
              lambda k=kind: self._set_weather(k))
             for kind in WEATHER_TYPES
         ]
+
+    def _npc_entries(self):
+        return self._tree_entries(self._npc_tree())
+
+    def _npc_tree(self):
+        from entities.companions import CLERIC, FIGHTER, RANGER, ROGUE, WIZARD
+        from entities.races import Human
+        from entities.dungeon_npcs import DungeonHealer, DungeonMerchant, PrisonerNPC
+        from world.structures import Blacksmith, Innkeeper, OwlbearCub, Priest, Shopkeeper, Townsfolk
+
+        companions = {
+            f"{companion_class.name} Companion": (
+                lambda cls=companion_class: self._spawn_combat_companion(cls, Human)
+            )
+            for companion_class in (FIGHTER, RANGER, ROGUE, WIZARD, CLERIC)
+        }
+        companions["Escort Companion"] = lambda: self._spawn_escort_companion(Townsfolk)
+
+        return {
+            "Companions": companions,
+            "Dungeon NPCs": {
+                "Healer": lambda: self._spawn_dungeon_npc(DungeonHealer),
+                "Merchant": lambda: self._spawn_dungeon_npc(DungeonMerchant),
+                "Freed Prisoner": lambda: self._spawn_prisoner(PrisonerNPC),
+            },
+            "Encounter Victims": {
+                f"{victim_type.replace('_', ' ').title()}": (
+                    lambda preset=preset: self._spawn_encounter_victim(preset)
+                )
+                for victim_type, preset in sorted(self.game._victim_presets.items())
+            },
+            "Town NPCs": {
+                cls.__name__: lambda npc_class=cls: self._spawn_town_npc(npc_class)
+                for cls in (Townsfolk, Blacksmith, Priest, Innkeeper, Shopkeeper, OwlbearCub)
+            },
+        }
 
     def _debug_entries(self):
         state = "ON" if self.game.debug_show_pathfinding else "OFF"
@@ -248,6 +288,100 @@ class DebugMenu:
         game.update_fov()
         self._log(f"spawned {monster.name}.")
 
+    def _find_spawn_position(self, allowed_states, category):
+        game = self.game
+        if game.game_state not in allowed_states:
+            places = " or ".join(allowed_states)
+            self._log(f"{category} only spawn in {places}.")
+            return None
+
+        taken = {
+            (entity.x, entity.y)
+            for entity in game.entities
+            if getattr(entity, "alive", True)
+        }
+        position = game._find_open_tile_near_player(taken)
+        if position == (game.player.x, game.player.y):
+            self._log("no open tile nearby.")
+            return None
+        return position
+
+    def _register_npc(self, npc):
+        game = self.game
+        game.entities.append(npc)
+        npc.roll_initiative()
+        game.turn_order.append(npc)
+        game._resort_turn_order_preserving_current()
+        game.update_fov()
+        self._log(f"spawned {npc.name}.")
+
+    def _spawn_combat_companion(self, companion_class, race_class):
+        position = self._find_spawn_position(SPAWN_STATES, "companions")
+        if position is None:
+            return
+
+        from world.structures import Townsfolk
+
+        source = Townsfolk(*position)
+        source.char = None
+        self.game.recruit_combat_companion(source, race_class(), companion_class)
+        self.game.update_fov()
+        self._log(f"spawned a {companion_class.name} companion.")
+
+    def _spawn_escort_companion(self, townsfolk_class):
+        position = self._find_spawn_position(SPAWN_STATES, "companions")
+        if position is None:
+            return
+
+        source = townsfolk_class(*position)
+        self.game.recruit_companion(source, reward_consequences=[], escort_hours=0)
+        self.game.update_fov()
+        self._log("spawned an escort companion.")
+
+    def _spawn_dungeon_npc(self, npc_class):
+        position = self._find_spawn_position((GameState.DUNGEON,), "dungeon NPCs")
+        if position is None:
+            return
+        self._register_npc(npc_class(*position))
+
+    def _spawn_prisoner(self, prisoner_class):
+        position = self._find_spawn_position((GameState.DUNGEON,), "dungeon NPCs")
+        if position is None:
+            return
+        prisoner = prisoner_class(*position)
+        prisoner.has_been_freed = True
+        self._register_npc(prisoner)
+
+    def _spawn_encounter_victim(self, preset):
+        position = self._find_spawn_position((GameState.OVERWORLD,), "encounter victims")
+        if position is None:
+            return
+
+        from entities.dungeon_npcs import GuardVictim, make_encounter_victims
+
+        victims = make_encounter_victims(preset, 1, [position])
+        if not victims:
+            self._log("could not create an encounter victim from its content preset.")
+            return
+
+        victim = victims[0]
+        victim.debug_spawned = True
+        self.game.entities.append(victim)
+        if isinstance(victim, GuardVictim):
+            victim.roll_initiative()
+            self.game.turn_order.append(victim)
+            self.game._resort_turn_order_preserving_current()
+        self.game.update_fov()
+        self._log(f"spawned encounter victim {victim.name}.")
+
+    def _spawn_town_npc(self, npc_class):
+        position = self._find_spawn_position(
+            (GameState.OVERWORLD, GameState.TAVERN), "town NPCs"
+        )
+        if position is None:
+            return
+        self._register_npc(npc_class(*position))
+
     # -- rendering ----------------------------------------------------------
 
     def draw(self, screen):
@@ -255,7 +389,7 @@ class DebugMenu:
             return
 
         line = self.font.get_linesize() + 4
-        panel = pygame.Rect(0, 0, 460, line * (VISIBLE_ROWS + 4))
+        panel = pygame.Rect(0, 0, 560, line * (VISIBLE_ROWS + 4))
         panel.center = screen.get_rect().center
         pygame.draw.rect(screen, (18, 14, 18), panel)
         pygame.draw.rect(screen, (78, 64, 68), panel, 2)
