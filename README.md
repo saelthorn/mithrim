@@ -242,7 +242,8 @@ Some planned features include:
 | `F2` | Set interaction mode to Steal |
 | `F3` | Set interaction mode to Interact, for ground items and loot |
 | `F4` | Set interaction mode to Info, for surroundings and companion orders |
-| `F` | Use the selected interaction mode; talk, trade, inspect, pick up, or interact |
+| `F` | Use the interaction cursor |
+| `G` | Open or close the party menu |
 | `I` | Open or close inventory |
 | `C` | Open or close the character menu |
 | `R` | Open the short-rest or long-rest menu |

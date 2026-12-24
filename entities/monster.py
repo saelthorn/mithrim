@@ -2477,6 +2477,39 @@ class Hobgoblin(Monster):
             "CHA": False,
         }
 
+class Hobgoblin(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'HOB', 'Hobgoblin', (200, 120, 0))
+        self.ambient_messages = [
+            "{name} sharpens a blade with slow, practiced strokes...",
+            "{name} barks an order at no one in particular...",
+            "{name} stands watch with disciplined menace...",
+        ]
+
+        self.hp = 11
+        self.max_hp = 11
+        self.attack_bonus = 3
+        self.armor_class = 16
+        self.kill_reputation = {"goblins": -1}
+        self.base_xp = 100
+        self.monster_die_type = 8
+        self.num_damage_dice = 1
+        self.damage_modifier = 1
+        self.detection_range = 6
+        self.is_intelligent = True
+        self.loot_table = [
+            (iron_short_sword, 0.4),
+            (round_shield, 0.2),
+        ]
+
+        self.saving_throw_proficiencies = {
+            "STR": False,
+            "DEX": False,
+            "CON": True,
+            "INT": False,
+            "WIS": False,
+            "CHA": False,
+        }
 
 class GoblinBoss(Monster):
     def __init__(self, x, y):
@@ -3420,6 +3453,46 @@ class MyconidAdult(Monster):
         # peaceful until something provokes it.
         self.disposition = Disposition.PASSIVE
 
+class MyconidSovereign(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'MSV', 'Myconid Sovereign', (50, 100, 50))
+        self.ambient_messages = [
+            "{name} releases a faint puff of luminescent spores...",
+            "{name} sways gently, rooted in place...",
+            "A soft, rhythmic pulse of light passes across {name}'s cap...",
+        ]
+
+        self.hp = 60
+        self.max_hp = 60
+        self.attack_bonus = 4
+        self.armor_class = 14
+        self.base_xp = 450
+        self.monster_die_type = 8
+        self.num_damage_dice = 1
+        self.damage_modifier = 2
+        self.detection_range = 6
+        self.is_intelligent = True
+
+        self.footprint_size = 2
+
+        self.loot_table = [
+            (mushroom, 0.99)
+        ]
+
+        self.saving_throw_proficiencies = {
+            "STR": False,
+            "DEX": False,
+            "CON": True,
+            "INT": False,
+            "WIS": True,
+            "CHA": False,
+        }
+
+        # See MyconidSprout.__init__ above -- same not-hostile-on-sight
+        # default, so a grove mixing sprouts and adults is uniformly
+        # peaceful until something provokes it.
+        self.disposition = Disposition.PASSIVE
+
 class Mezzoloth(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'MZ', 'Mezzoloth', (120, 60, 0))
@@ -3879,6 +3952,40 @@ class Ghoul(Monster):
             "CHA": False,
         }
 
+class Scorpion(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'SC', 'Scorpion', (139, 69, 19))
+        self.ambient_messages = [
+            "{name} scuttles across the ground with a clicking sound...",
+            "{name}'s tail arcs menacingly over its back...",
+            "{name} hisses and raises its pincers...",
+        ]
+
+        self.hp = 15
+        self.max_hp = 15
+        self.attack_bonus = 2
+        self.armor_class = 13
+        self.base_xp = 100
+        self.monster_die_type = 6
+        self.num_damage_dice = 1
+        self.damage_modifier = 1
+        self.detection_range = 5
+        self.is_intelligent = False
+
+        self.can_poison = True
+        self.poison_dc = 10
+        self.poison_duration = 2
+        self.poison_damage_per_turn = 2
+
+        self.saving_throw_proficiencies = {
+            "STR": False,
+            "DEX": True,
+            "CON": False,
+            "INT": False,
+            "WIS": False,
+            "CHA": False,
+        }
+
 class GiantScorpion(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'GS', 'Giant Scorpion', (139, 69, 19))
@@ -3898,6 +4005,7 @@ class GiantScorpion(Monster):
         self.damage_modifier = 3
         self.detection_range = 6
         self.is_intelligent = False
+        self.footprint_size = 2
 
         self.can_poison = True
         self.poison_dc = 12
@@ -4055,6 +4163,7 @@ class BroodMother(Monster):
         self.poison_damage_per_turn = 5
         self.web_restrain = True
         self.is_intelligent = False
+        self.footprint_size = 2
 
         self.monster_abilities = [
             Webbed(dc=13, duration=3),
@@ -4065,6 +4174,35 @@ class BroodMother(Monster):
             (steel_rapier, 0.6),
         ]
 
+class OrcWarrior(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'OWR', 'Orc Warrior', (150, 40, 20))
+        self.ambient_messages = [
+            "{name} sharpens a wicked axe and grins...",
+            "{name} drums a slow war-beat against his shield...",
+            "{name} sniffs the air and grins at the smell of fear...",
+        ]
+
+        self.hp = 30
+        self.max_hp = 30
+        self.attack_bonus = 4
+        self.armor_class = 14
+        self.kill_reputation = {"orcs": -1}
+        self.base_xp = 200
+        self.monster_die_type = 6
+        self.num_damage_dice = 1
+        self.damage_modifier = 2
+        self.detection_range = 6
+        self.is_intelligent = False
+
+        self.saving_throw_proficiencies = {
+            "STR": True,
+            "DEX": False,
+            "CON": True,
+            "INT": False,
+            "WIS": False,
+            "CHA": False,
+        }
 
 class OrcShaman(Monster):
     def __init__(self, x, y):

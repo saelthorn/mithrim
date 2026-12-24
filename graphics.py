@@ -172,18 +172,29 @@ def setup_tile_mapping():
         '%': (2 * CELL_DIM, 4 * CELL_DIM),   # Rubble
         'x': (3 * CELL_DIM, 4 * CELL_DIM),   # Cobweb
         '*': (4 * CELL_DIM, 4 * CELL_DIM),   # Mushroom
-        'fb': (5 * CELL_DIM, 4 * CELL_DIM),  # Fresh Bones
-        '`': (6 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Grass
-        'dp': (7 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Pillar
-        '.2': (8 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Floor Two
-        '.3': (9 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Floor Three
-        '.5': (12 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Five 
-        '.6': (13 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Six 
-        '.4': (14 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Four
-        'w': (15 * CELL_DIM, 4 * CELL_DIM),  # Window
-        '`2': (10 * CELL_DIM, 4 * CELL_DIM), # Dungeon Grass Two
-        'tm': (7 * CELL_DIM, 5 * CELL_DIM),  # Tomb 
-        'otm': (8 * CELL_DIM, 5 * CELL_DIM), # Open Tomb
+        'fb':   (5 * CELL_DIM,  4 * CELL_DIM),  # Fresh Bones
+        '`':    (6 * CELL_DIM,  4 * CELL_DIM),   # Dungeon Grass
+        'dp':   (7 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Pillar
+        '.2':   (8 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Floor Two
+        '.3':   (9 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Floor Three
+        '.5':   (12 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Five 
+        '.6':   (13 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Six 
+        '.4':   (14 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Four
+        'w':    (15 * CELL_DIM, 4 * CELL_DIM),  # Window
+        '`2':   (10 * CELL_DIM, 4 * CELL_DIM), # Dungeon Grass Two
+        'dc':   (16 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Cauldron
+        'dt':   (17 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Tent
+        'drc':  (18 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Ritual Circle
+        'ds1':  (19 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Shelf One
+        'ds2':  (20 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Shelf Two
+        'dbrc': (21 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Barricade
+        'dchr': (22 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Chair
+        'dtbl': (23 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Table
+        'd3b':  (19 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Three Barrels
+        'd2c':  (20 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Two Crates
+        'tm':   (7 * CELL_DIM,  5 * CELL_DIM),  # Tomb 
+        'otm':  (8 * CELL_DIM,  5 * CELL_DIM), # Open Tomb
+        'dbd':  (9 * CELL_DIM,  5 * CELL_DIM),   # Dungeon Bed
 
         'pd':  (11 * CELL_DIM, 3 * CELL_DIM),   # Prison Door (closed)
         'pdo': (12 * CELL_DIM, 3 * CELL_DIM),   # Prison Door (open)
@@ -231,6 +242,17 @@ def setup_tile_mapping():
         'ten': (4 * CELL_DIM,  19 * CELL_DIM),  # Tent (Landmark)
         'rtc': (6 * CELL_DIM,  19 * CELL_DIM),  # Ritual Circle (Landmark)
         'brc': (7 * CELL_DIM,  19 * CELL_DIM),  # Barricade (Landmark)
+        'gbn': (16 * CELL_DIM, 19 * CELL_DIM),  # Giant Bones (Landmark)
+        'ocau':(17 * CELL_DIM, 19 * CELL_DIM),  # Overworld Cauldron (Landmark)
+        'o3b': (18 * CELL_DIM, 19 * CELL_DIM),  # Overworld Three Barrels (Landmark)
+        'o2c': (19 * CELL_DIM, 19 * CELL_DIM),  # Overworld Two Crates (Landmark)
+
+
+        # Dragon Bones
+        'dsk':  (9  * CELL_DIM,  19 * CELL_DIM),  # Dragon Skull
+        'dskl': (10 * CELL_DIM,  19 * CELL_DIM),  # Dragon Skeleton
+        'dtl':  (11 * CELL_DIM,  19 * CELL_DIM),  # Dragon Tail
+
 
         'sll': (0 * CELL_DIM,  20 * CELL_DIM),  # Sail Left
         'slm': (1 * CELL_DIM,  20 * CELL_DIM),  # Sail Middle
@@ -278,10 +300,6 @@ def setup_tile_mapping():
         'tpn': (18 * CELL_DIM, 17 * CELL_DIM), # Wood Plank
         'hy': (15 * CELL_DIM, 17 * CELL_DIM),  # Hay
 
-        # Dragon Bones
-        'dsk':  (9  * CELL_DIM,  19 * CELL_DIM),  # Dragon Skull
-        'dskl': (10 * CELL_DIM,  19 * CELL_DIM),  # Dragon Skeleton
-        'dtl':  (11 * CELL_DIM,  19 * CELL_DIM),  # Dragon Tail
 
         # Static Decorations (using distinct chars)
         'b': (2 * CELL_DIM, 5 * CELL_DIM), # Static Barrel (original graphic)
@@ -300,58 +318,85 @@ def setup_tile_mapping():
         # Entity Characters
         '@': (0 * CELL_DIM, 0 * CELL_DIM),  # Player
 
-        'R': (0 * CELL_DIM, 7 * CELL_DIM),   # Rat (Monster)
-        'GB': (1 * CELL_DIM, 7 * CELL_DIM),  # Goblin
-        'SK': (2 * CELL_DIM, 7 * CELL_DIM),  # Skeleton (Monster)
-        'OR': (5 * CELL_DIM, 8 * CELL_DIM),  # Orc (Monster)
-        'TL': (5 * CELL_DIM, 7 * CELL_DIM),  # Troll
-        'RDR': (7 * CELL_DIM, 7 * CELL_DIM),  # Dragon (Monster)
-        
-        'OZ': (0 * CELL_DIM, 8 * CELL_DIM),  # Ooze (Monster)
-        'GA': (1 * CELL_DIM, 8 * CELL_DIM),  # Goblin Archer
-        'SA': (2 * CELL_DIM, 8 * CELL_DIM),  # Skeleton Archer
-        'CE': (3 * CELL_DIM, 7 * CELL_DIM),  # Centaur
-        'CA': (3 * CELL_DIM, 8 * CELL_DIM),  # Centaur Archer
-        'LF': (4 * CELL_DIM, 7 * CELL_DIM),  # Lizardfolk
-        'LA': (4 * CELL_DIM, 8 * CELL_DIM),  # Lizardfolk Archer
-        'GS': (0 * CELL_DIM, 9 * CELL_DIM),  # Giant Spider
-        'LO': (6 * CELL_DIM, 8 * CELL_DIM),  # Large Ooze
-        'BH': (6 * CELL_DIM, 7 * CELL_DIM),  # Beholder
+        'R':   (0 * CELL_DIM,  7 * CELL_DIM),  # Rat (Monster)
+        'WF':  (1 * CELL_DIM,  7 * CELL_DIM),  # Wolf
+        'CE':  (2 * CELL_DIM,  7 * CELL_DIM),  # Centaur
+        'LF':  (3 * CELL_DIM,  7 * CELL_DIM),  # Lizardfolk
+        'LSH': (4 * CELL_DIM,  7 * CELL_DIM),  # Lizardfolk Shaman
+        'OB':  (5 * CELL_DIM,  7 * CELL_DIM),  # Owlbear
+        'MS':  (6 * CELL_DIM,  7 * CELL_DIM),  # Myconid Sprout
+        'SK':  (7 * CELL_DIM,  7 * CELL_DIM),  # Skeleton (Monster)
+        'MUM': (8 * CELL_DIM,  7 * CELL_DIM),  # Mummy (Monster)
+        'LCH': (9 * CELL_DIM,  7 * CELL_DIM),  # Lich (Monster)
+        'CUL': (10 * CELL_DIM, 7 * CELL_DIM),  # Cultist
+        'CFN': (11 * CELL_DIM, 7 * CELL_DIM),  # Cult Fanatic
+        'ID':  (12 * CELL_DIM, 7 * CELL_DIM),  # Intellect Devourer
+        'GU':  (13 * CELL_DIM, 8 * CELL_DIM),  # Gauth 
+        'GB':  (14 * CELL_DIM, 7 * CELL_DIM),  # Goblin
+        'GBS': (15 * CELL_DIM, 7 * CELL_DIM),  # Goblin Boss
+        'OSH': (16 * CELL_DIM, 7 * CELL_DIM),  # Orc Shaman
+        'BND': (17 * CELL_DIM, 7 * CELL_DIM),  # Bandit
+        'BCP': (18 * CELL_DIM, 7 * CELL_DIM),  # Bandit Captain
 
-        'OB': (1 * CELL_DIM, 9 * CELL_DIM),  # Owlbear
-        'DMG': (2 * CELL_DIM, 9 * CELL_DIM),  # Demogorgon
-        'GK': (3 * CELL_DIM, 9 * CELL_DIM),  # Grick
-        'GM': (4 * CELL_DIM, 9 * CELL_DIM),  # Gibbering Mouther
-        'MF': (5 * CELL_DIM, 9 * CELL_DIM),  # Mind Flayer
-        'MN': (6 * CELL_DIM, 9 * CELL_DIM),  # Minotaur
-        'WR': (7 * CELL_DIM, 9 * CELL_DIM),  # Wererat
-        'WF': (7 * CELL_DIM, 8 * CELL_DIM),  # Wolf        
+        'g':   (19 * CELL_DIM, 7 * CELL_DIM),  # Guard (NPC)
+        'tv':  (20 * CELL_DIM, 7 * CELL_DIM),  # Cocooned Traveler (NPC)
+        'WW':  (21 * CELL_DIM, 7 * CELL_DIM),  # Will o' Wisp
 
-        'YL': (8 * CELL_DIM, 7 * CELL_DIM),    # Yochlol
-        'DD': (8 * CELL_DIM, 8 * CELL_DIM),    # Drider
-        'DS': (8 * CELL_DIM, 9 * CELL_DIM),    # Death Slaad
-        'MS': (9 * CELL_DIM, 7 * CELL_DIM),    # Myconid Sprout
-        'MA': (9 * CELL_DIM, 8 * CELL_DIM),    # Myconid Adult 
-        'RS': (9 * CELL_DIM, 9 * CELL_DIM),    # Red Slaad
-        'MZ': (10 * CELL_DIM, 7 * CELL_DIM),   # Mezzoloth 
-        'GU': (10 * CELL_DIM, 8 * CELL_DIM),   # Gauth 
-        'AR': (10 * CELL_DIM, 9 * CELL_DIM),   # Arasta 
-        'ID': (11 * CELL_DIM, 7 * CELL_DIM),   # Intellect Devourer
-        'IM': (11 * CELL_DIM, 8 * CELL_DIM),   # Imp
-        'AG': (11 * CELL_DIM, 9 * CELL_DIM),   # Alpha Grick 
-        'WRT': (12 * CELL_DIM, 7 * CELL_DIM),  # Wraith
-        'TTP': (12 * CELL_DIM, 9 * CELL_DIM),  # Tomb Tapper
-        'g':   (13 * CELL_DIM,  7 * CELL_DIM), # Guard (NPC)
-        'CUL': (13 * CELL_DIM, 8 * CELL_DIM),  # Cultist
-        'pnp': (13 * CELL_DIM, 9 * CELL_DIM),  # Prisoner (NPC) 
-        'tv':  (14 * CELL_DIM, 7 * CELL_DIM),  # Cocooned Traveler (NPC)
-        'pg':  (14 * CELL_DIM, 8 * CELL_DIM),  # Pilgrim (NPC)
-        'fm':  (14 * CELL_DIM, 9 * CELL_DIM),  # Fisherman (NPC)
-        'WW':  (15 * CELL_DIM, 7 * CELL_DIM),  # Will o' Wisp
-        'dnk': (15 * CELL_DIM, 8 * CELL_DIM),  # Donkey (NPC)
-        'GH':  (15 * CELL_DIM, 9 * CELL_DIM),  # Ghoul
-        'GSP': (16 * CELL_DIM, 7 * CELL_DIM),  # Giant Scorpion
-        'obc': (16 * CELL_DIM, 9 * CELL_DIM),  # Owlbear Cub
+        'SPL': (0 * CELL_DIM,  8 * CELL_DIM),  # Spiderling (Monster)
+        'SC':  (1 * CELL_DIM,  8 * CELL_DIM),  # Scorpion (Monster)
+        'CA':  (2 * CELL_DIM,  8 * CELL_DIM),  # Centaur Archer
+        'LA':  (3 * CELL_DIM,  8 * CELL_DIM),  # Lizardfolk Archer
+        'LCF': (4 * CELL_DIM,  8 * CELL_DIM),  # Lizardfolk Chieftain (Monster)
+        'obc': (5 * CELL_DIM,  8 * CELL_DIM),  # Owlbear Cub
+        'MA':  (6 * CELL_DIM,  8 * CELL_DIM),  # Myconid Adult 
+        'SA':  (7 * CELL_DIM,  8 * CELL_DIM),  # Skeleton Archer
+        'GH':  (8 * CELL_DIM,  8 * CELL_DIM),  # Ghoul
+        'OZ':  (9 * CELL_DIM,  8 * CELL_DIM),  # Ooze (Monster)
+        'CAC': (10 * CELL_DIM, 8 * CELL_DIM),  # Cultist Acolyte
+        'CHP': (11 * CELL_DIM, 8 * CELL_DIM),  # Cult Hierophant
+        'GM':  (12 * CELL_DIM, 8 * CELL_DIM),  # Gibbering Mouther
+        'YL':  (13 * CELL_DIM, 8 * CELL_DIM),  # Yochlol
+        'GA':  (14 * CELL_DIM, 8 * CELL_DIM),  # Goblin Archer
+        'GWC': (15 * CELL_DIM, 8 * CELL_DIM),  # Goblin War Chief
+        'OWR': (16 * CELL_DIM, 8 * CELL_DIM),  # Orc Warrior
+        'BAR': (17 * CELL_DIM, 8 * CELL_DIM),  # Bandit Archer
+
+        'dnk': (19 * CELL_DIM, 8 * CELL_DIM),  # Donkey (NPC)
+        'pg':  (20 * CELL_DIM, 8 * CELL_DIM),  # Pilgrim (NPC)
+        'CS':  (21 * CELL_DIM, 8 * CELL_DIM),  # Celestial Spirit (Skill)
+
+
+        'GS':  (0  * CELL_DIM, 9 * CELL_DIM),  # Giant Spider
+        'MN':  (2  * CELL_DIM, 9 * CELL_DIM),  # Minotaur
+        'WR':  (3  * CELL_DIM, 9 * CELL_DIM),  # Wererat
+        'GK':  (4  * CELL_DIM, 9 * CELL_DIM),  # Grick
+        'DS':  (5  * CELL_DIM, 9 * CELL_DIM),  # Death Slaad
+        'RS':  (6  * CELL_DIM, 9 * CELL_DIM),  # Red Slaad
+        'IM':  (7  * CELL_DIM, 9 * CELL_DIM),  # Imp
+        'WRT': (8  * CELL_DIM, 9 * CELL_DIM),  # Wraith
+        'LO':  (9  * CELL_DIM, 9 * CELL_DIM),  # Large Ooze
+        'TTP': (10 * CELL_DIM, 9 * CELL_DIM),  # Tomb Tapper
+        'DD':  (11 * CELL_DIM, 9 * CELL_DIM),  # Drider
+        'MZ':  (12 * CELL_DIM, 9 * CELL_DIM),  # Mezzoloth 
+        'MF':  (13 * CELL_DIM, 9 * CELL_DIM),  # Mind Flayer
+        'HOB': (14 * CELL_DIM, 9 * CELL_DIM),  # Hobgoblin
+        'OR':  (15 * CELL_DIM, 9 * CELL_DIM),  # Orc (Monster)
+        'OWL': (16 * CELL_DIM, 9 * CELL_DIM),  # Orc Warlord (Monster)
+        'THG': (17 * CELL_DIM, 9 * CELL_DIM),  # Thug (Monster)
+
+        'pnp': (19 * CELL_DIM, 9 * CELL_DIM),  # Prisoner (NPC) 
+        'fm':  (20 * CELL_DIM, 9 * CELL_DIM),  # Fisherman (NPC)
+
+
+        'BRM': (23 * CELL_DIM, 7 * CELL_DIM),   # Broodmother (Monster)
+        'BH':  (24 * CELL_DIM, 7 * CELL_DIM),   # Beholder
+        'DMG': (25 * CELL_DIM, 7 * CELL_DIM),   # Demogorgon
+        'TL':  (23 * CELL_DIM, 8 * CELL_DIM),   # Troll
+        'RDR': (24 * CELL_DIM, 8 * CELL_DIM),   # Dragon (Monster)
+        'MSV': (25 * CELL_DIM, 8 * CELL_DIM),   # Myconid Sovereign
+        'AR':  (23 * CELL_DIM, 9 * CELL_DIM),   # Arasta 
+        'AG':  (24 * CELL_DIM, 9 * CELL_DIM),   # Alpha Grick 
+        'GSP': (25 * CELL_DIM, 9 * CELL_DIM),   # Giant Scorpion
 
 
         # Tavern Entities and Misc.
@@ -365,7 +410,6 @@ def setup_tile_mapping():
         'cr': (12 * CELL_DIM,  0 * CELL_DIM), # Courier (NPC)
         'mh': (11 * CELL_DIM,  6 * CELL_DIM), # Mage Hand (Skill)
         'sw': (19 * CELL_DIM,  6 * CELL_DIM), # Spiritual Weapon (Skill)
-        'CS': (12 * CELL_DIM,  8 * CELL_DIM), # Celestial Spirit (Skill)
 
         # Item Characters
         '!':   (0 * CELL_DIM,    13 * CELL_DIM), # Potions
