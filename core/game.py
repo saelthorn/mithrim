@@ -4000,6 +4000,16 @@ class Game:
 
         return_state = self._companion_menu_return_state or GameState.OVERWORLD
 
+        if companion.is_downed:
+            if key == pygame.K_1:
+                companion.attempt_revive(self)
+                self.game_state = return_state
+                self._companion_menu_target = None
+            elif key in (pygame.K_2, pygame.K_ESCAPE, pygame.K_f):
+                self.game_state = return_state
+                self._companion_menu_target = None
+            return
+
         stance_keys = {
             pygame.K_1: CompanionStance.WEAKEST,
             pygame.K_2: CompanionStance.NEAREST,
@@ -4083,11 +4093,18 @@ class Game:
             entity for entity in self.following_npcs()
             if not getattr(entity, "is_downed", False)
         ]
-        if (
-            not any(entity is follower for entity in followers)
-            or len(followers) < 2
-        ):
+        if not any(entity is follower for entity in followers):
             return self.player
+        if len(followers) < 2:
+            follower._follow_target = self.player
+            return self.player
+
+        current_target = getattr(follower, "_follow_target", None)
+        if current_target is self.player or any(
+            entity is current_target and entity is not follower
+            for entity in followers
+        ):
+            return current_target
 
         follower_distance = _chebyshev_distance(
             follower.x, follower.y, self.player.x, self.player.y
@@ -4098,16 +4115,27 @@ class Game:
             and _chebyshev_distance(entity.x, entity.y, self.player.x, self.player.y)
             < follower_distance
         ]
-        if not leaders:
-            return self.player
-
-        return min(
-            leaders,
+        leaders.sort(
             key=lambda entity: (
                 _chebyshev_distance(follower.x, follower.y, entity.x, entity.y),
                 _chebyshev_distance(entity.x, entity.y, self.player.x, self.player.y),
-            ),
+            )
         )
+
+        for leader in leaders:
+            target = leader
+            visited = set()
+            while target is not self.player and target is not None:
+                if target is follower or id(target) in visited:
+                    break
+                visited.add(id(target))
+                target = getattr(target, "_follow_target", None)
+            else:
+                follower._follow_target = leader
+                return leader
+
+        follower._follow_target = self.player
+        return self.player
 
     def _selected_party_companion(self):
         followers = self.following_npcs()
@@ -5739,6 +5767,13 @@ class Game:
                         elif isinstance(entity, Trader):
                             self.trader = entity
                         return entity
+            for entity in self.combat_companions:
+                if (
+                    entity.alive
+                    and not entity.dismissed
+                    and abs(self.player.x - entity.x) + abs(self.player.y - entity.y) == 1
+                ):
+                    return entity
         return None
 
     def check_adjacent_monster_interaction(self):
@@ -7129,6 +7164,9 @@ class Game:
                             if isinstance(npc, EncounterVictim):
                                 npc.interact(self.player, self)
                                 return True
+                            elif isinstance(npc, CombatCompanion) and not npc.dismissed:
+                                self.open_companion_menu(npc)
+                                return True
                             elif isinstance(npc, Innkeeper):
                                 # An escort delivery takes priority over the
                                 # innkeeper's own Rest/Buy Food menu -- walking
@@ -7201,6 +7239,13 @@ class Game:
                                     f'{merchant.name}: "{merchant.get_dialogue()}"', (220, 200, 140)
                                 )
                                 self.stories.fire_talk(merchant, instigator=self.player)
+                                return True
+                            elif (
+                                isinstance(merchant, CombatCompanion)
+                                and not merchant.dismissed
+                                and self.interaction_mode == InteractionMode.DIALOGUE
+                            ):
+                                self.open_companion_menu(merchant)
                                 return True
                             elif isinstance(merchant, CombatCompanion) and not merchant.dismissed and self.interaction_mode == InteractionMode.INFO:
                                 # Without this branch a recruited companion standing
@@ -9879,7 +9924,7 @@ class Game:
 
         PAD = 14
         W   = 440
-        H   = 300  # +20 over the original 280 to leave room for the mood line below
+        H   = 190 if companion.is_downed else 300
         sx  = (config.GAME_AREA_WIDTH - W) // 2
         sy  = (config.SCREEN_HEIGHT   - H) // 2
 
@@ -9902,6 +9947,26 @@ class Game:
             True, (255, 120, 120) if downed_tag else (200, 200, 200)
         )
         self.screen.blit(hp_surf, (sx + PAD, sy + PAD + 20))
+
+        if companion.is_downed:
+            divider_y = sy + PAD + 48
+            pygame.draw.line(
+                self.screen, (60, 60, 75),
+                (sx + PAD, divider_y), (sx + W - PAD, divider_y)
+            )
+            revive_surf = font_body.render(
+                "[1] Attempt revive (d20, DC 5)", True, (255, 220, 150)
+            )
+            self.screen.blit(revive_surf, (sx + PAD, divider_y + 10))
+            result_surf = font_body.render(
+                "Success: 1 HP. Failure: permanent death.", True, (200, 200, 200)
+            )
+            self.screen.blit(result_surf, (sx + PAD, divider_y + 32))
+            leave_surf = font_body.render(
+                "[2] Leave    ESC / F also cancels", True, (150, 150, 150)
+            )
+            self.screen.blit(leave_surf, (sx + PAD, divider_y + 60))
+            return
 
         # Level/XP -- next_threshold is float('inf') at level 20, so the
         # "XP to next level" half of the line is dropped once a companion

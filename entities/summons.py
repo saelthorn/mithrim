@@ -80,14 +80,15 @@ class SummonedEntity(NPC):
             for entity in game_instance.entities
         )
 
-    def _follow_owner(self, game_map, game_instance):
+    def _follow_owner(self, game_map, game_instance, target=None):
         """Follow one cached A* route around obstacles before replanning."""
-        target = game_instance.get_follow_target(self)
-        target_id = id(target)
-        if self._owner_path_target != target_id:
+        if target is None:
+            target = game_instance.get_follow_target(self)
+        target_key = (id(target), target.x, target.y)
+        if self._owner_path_target != target_key:
             self._owner_path = None
             self._debug_path = None
-            self._owner_path_target = target_id
+            self._owner_path_target = target_key
 
         if _chebyshev_distance(self.x, self.y, target.x, target.y) <= 1:
             self._owner_path = None
@@ -134,12 +135,16 @@ class SummonedEntity(NPC):
         if not path or len(path) < 2:
             self._owner_path = None
             self._debug_path = None
+            if target is not self.owner:
+                return self._follow_owner(game_map, game_instance, self.owner)
             return False
 
         next_x, next_y = path[1]
         if not self._can_follow_step_to(next_x, next_y, game_map, game_instance):
             self._owner_path = None
             self._debug_path = path
+            if target is not self.owner:
+                return self._follow_owner(game_map, game_instance, self.owner)
             return False
         self.x, self.y = next_x, next_y
         self._owner_path = path[1:]
@@ -260,7 +265,7 @@ class EscortCompanion(SummonedEntity):
     def take_turn(self, player, game_map, game_instance):
         """
         Escort companions never fight -- every turn they simply try to
-        close the distance to the player.
+        close the distance to their current follow target.
 
         Performance note: this used to call astar() -- a full pathfinding
         search over the map -- on every single turn the companion wasn't
@@ -281,18 +286,19 @@ class EscortCompanion(SummonedEntity):
         of turns, since overworld terrain is mostly open), and only fall
         back to a full astar() search -- still available, so a companion never gets
         stuck behind an obstacle the way a pure greedy walker would --
-        on the turns where that direct step is actually blocked.
+        on         the turns where that direct step is actually blocked. If the
+        selected party member cannot be reached, fall back to the player.
         """
         if not self.alive:
             return
 
         self._debug_path = None
         target = game_instance.get_follow_target(self)
-        target_id = id(target)
-        if self._owner_path_target != target_id:
+        target_key = (id(target), target.x, target.y)
+        if self._owner_path_target != target_key:
             self._owner_path = None
             self._debug_path = None
-            self._owner_path_target = target_id
+            self._owner_path_target = target_key
 
         distance_to_target = _chebyshev_distance(self.x, self.y, target.x, target.y)
         if distance_to_target <= self.FOLLOW_DISTANCE:
@@ -320,7 +326,21 @@ class EscortCompanion(SummonedEntity):
             self._debug_path = None
             return
 
-        self._pathfind_toward(game_map, game_instance, target.x, target.y)
+        reached_target = self._pathfind_toward(
+            game_map, game_instance, target.x, target.y
+        )
+        if not reached_target and target is not self.owner:
+            self._owner_path = None
+            self._debug_path = None
+            self._owner_path_target = (
+                id(self.owner), self.owner.x, self.owner.y
+            )
+            if not self._step_toward(
+                game_map, game_instance, self.owner.x, self.owner.y
+            ):
+                self._pathfind_toward(
+                    game_map, game_instance, self.owner.x, self.owner.y
+                )
 
     def _is_free(self, x, y, game_map, game_instance):
         """
@@ -411,16 +431,18 @@ class EscortCompanion(SummonedEntity):
         if not path or len(path) < 2:
             self._owner_path = None
             self._debug_path = None
-            return  # No route to the player right now (e.g. a closed door between them)
+            return False
 
         next_x, next_y = path[1]
         if self._is_free(next_x, next_y, game_map, game_instance):
             self.x, self.y = next_x, next_y
             self._owner_path = path[1:]
             self._debug_path = self._owner_path
+            return True
         else:
             self._owner_path = None
             self._debug_path = path
+            return False
 
     def complete_escort(self, game_instance):
         """

@@ -1802,10 +1802,23 @@ class CombatCompanion(SummonedEntity):
         if _chebyshev_distance(self.x, self.y, target.x, target.y) <= self.FOLLOW_DISTANCE:
             self._clear_companion_path()
             return
-        path_key = "owner" if target is self.owner else ("follower", id(target))
-        self._approach(
+        path_key = (
+            ("owner", target.x, target.y)
+            if target is self.owner
+            else ("follower", id(target), target.x, target.y)
+        )
+        reached_target = self._approach(
             game_map, game_instance, target.x, target.y, path_key=path_key
         )
+        if not reached_target and target is not self.owner:
+            self._clear_companion_path()
+            self._approach(
+                game_map,
+                game_instance,
+                self.owner.x,
+                self.owner.y,
+                path_key=("owner", self.owner.x, self.owner.y),
+            )
 
     # -- turn AI: attacks -------------------------------------------------
 
@@ -2089,6 +2102,35 @@ class CombatCompanion(SummonedEntity):
             game_instance.message_log.add_message(
                 f"{self.name} succumbs to their wounds...", (255, 80, 80)
             )
+
+    def attempt_revive(self, game_instance):
+        """Roll to revive this downed companion; failure is permanent."""
+        if not self.alive or not self.is_downed:
+            return False
+
+        roll = random.randint(1, 20)
+        if roll >= 5:
+            self.hp = 1
+            self.alive = True
+            self.is_downed = False
+            self.stabilized = False
+            self.death_save_successes = 0
+            self.death_save_failures = 0
+            game_instance.message_log.add_message(
+                f"Revive check: {roll} (DC 5) -- {self.name} returns with 1 HP!",
+                (100, 255, 100),
+            )
+            game_instance.floating_texts.append(
+                FloatingText(self.x, self.y, "REVIVED!", (100, 255, 100))
+            )
+            return True
+
+        game_instance.message_log.add_message(
+            f"Revive check: {roll} (DC 5) -- you fail to save {self.name}.",
+            (255, 80, 80),
+        )
+        self.die(game_instance)
+        return False
 
     def _apply_heal(self, target, amount):
         """Restore HP to `target` (the player or a fellow companion),
