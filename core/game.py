@@ -44,15 +44,15 @@ class GameState:
 
 class InteractionMode:
     """
-    Which behavior the player's interact key (F, see check_overworld_npc_interaction()
-    et al.) currently performs. Toggled with F1-F4 (see the always-accessible hotkey
+    Which behavior the player's interact key (F, which opens an adjacent-tile
+    selector) currently performs. Toggled with F1-F4 (see the always-accessible hotkey
     handling in Game's event loop) -- exactly one mode is active at a time, stored on
     Game.interaction_mode.
 
     NORMAL, STEAL, INTERACT, and INFO are all wired up: F1 talks to NPCs/uses
     landmarks (the original default), F2 attempts a pickpocket
-    (_attempt_pickpocket()), F3 picks up ground loot at the player's feet
-    (handle_item_pickup()) instead of talking to whatever NPC is adjacent,
+    (_attempt_pickpocket()), F3 picks up ground loot at the selected tile
+    (handle_item_pickup()) instead of talking to its NPC,
     and F4 reports the current time/location instead of interacting with
     anything (_describe_surroundings()).
     """
@@ -658,6 +658,8 @@ class Game:
         self.targeting_ability_range = 0
         self.targeting_cursor_x = 0
         self.targeting_cursor_y = 0
+        self.interaction_targeting_active = False
+        self._interaction_target_position = None
         self.missile_darts_remaining = 0  # Per-cast dart counter for Magic Missile
         self.multishot_shots_remaining = 0  # Per-use shot counter for Multishot
             
@@ -5801,7 +5803,7 @@ class Game:
                     return entity
         return None
 
-    def check_overworld_landmark_interaction(self):
+    def check_overworld_landmark_interaction(self, position=None):
         """
         Adjacency check for non-NPC StoryObjects (shrine altars, journals,
         tracks, wagons, ...) -- the landmark counterpart to
@@ -5821,10 +5823,16 @@ class Game:
             chunk_coord, (local_x, local_y) = world_position_to_chunk_local(landmark.position)
             if chunk_coord != self.overworld_chunk_coord:
                 continue
-            if (abs(self.player.x - local_x) <= 1 and
-                abs(self.player.y - local_y) <= 1 and
-                (abs(self.player.x - local_x) + abs(self.player.y - local_y)) == 1):
-                return landmark
+            if position is not None:
+                if (local_x, local_y) != position:
+                    continue
+            elif not (
+                abs(self.player.x - local_x) <= 1
+                and abs(self.player.y - local_y) <= 1
+                and abs(self.player.x - local_x) + abs(self.player.y - local_y) == 1
+            ):
+                continue
+            return landmark
         return None
 
     def _pickpocket_dc_for(self, npc):
@@ -5942,7 +5950,7 @@ class Game:
         else:
             self.stories.fire_inspect(landmark, instigator=self.player)
 
-    def try_light_wall_torch(self):
+    def try_light_wall_torch(self, position=None):
         """
         If the player is adjacent to a wall torch tile and has the 'Torchlight'
         (has_torchlight) status effect, light that torch so it emits light.
@@ -5960,7 +5968,7 @@ class Game:
             )
             return False
 
-        adjacents = [
+        adjacents = [position] if position is not None else [
             (self.player.x + dx, self.player.y + dy)
             for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]
         ]
@@ -6772,6 +6780,14 @@ class Game:
             if self.debug_menu.handle_event(event):
                 continue
 
+            if (
+                event.type == pygame.KEYDOWN
+                and self.game_state == GameState.TARGETING
+                and self.interaction_targeting_active
+            ):
+                self.handle_interaction_targeting_input(event.key)
+                return True
+
             # NEW: Handle mouse wheel scrolling for message log and game zoom
             if event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
                 if event.type == pygame.MOUSEBUTTONDOWN:
@@ -7112,22 +7128,28 @@ class Game:
                         return True  # Consume event
 
                 # --- Trade Interaction --- 
-                if self.game_state in (GameState.DUNGEON, GameState.OVERWORLD):
+                if self.game_state in (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN):
                     if event.key == pygame.K_f:
+                        target_position = self._interaction_target_position
+                        self._interaction_target_position = None
+                        if target_position is None:
+                            self.open_interaction_targeting()
+                            return True
+
+                        selected_entity = self.get_target_at(*target_position)
                         # --- Wall torch lighting (takes priority over NPC / quick-bar) ---
-                        adjacent_has_torch = any(
-                            (0 <= self.player.x + dx < self.game_map.width and
-                             0 <= self.player.y + dy < self.game_map.height and
-                             self.game_map.tiles[self.player.y + dy][self.player.x + dx].char == 'i' and
-                             self.game_map.tiles[self.player.y + dy][self.player.x + dx].name == "Torch")
-                            for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                        tx, ty = target_position
+                        selected_tile = self.game_map.tiles[ty][tx]
+                        adjacent_has_torch = (
+                            selected_tile.char == 'i' and selected_tile.name == "Torch"
                         )
                         if adjacent_has_torch:
-                            self.try_light_wall_torch()
+                            self.try_light_wall_torch(target_position)
                             return True  # Consume event regardless (don't fall to quick-bar)                    
 
 
-                        npc = self.check_overworld_npc_interaction()
+                        npc_types = (NPC, Shopkeeper, Innkeeper, Townsfolk, Trader, CombatCompanion)
+                        npc = selected_entity if isinstance(selected_entity, npc_types) else None
                         if self.interaction_mode == InteractionMode.INFO:
                             # check_overworld_npc_interaction() only ever returns
                             # something while self.game_state == OVERWORLD, so a
@@ -7137,7 +7159,7 @@ class Game:
                             # of opening the companion menu. check_dungeon_npc_interaction()
                             # covers that case the same way the DIALOGUE-mode branch
                             # further below does.
-                            info_target = npc if npc is not None else self.check_dungeon_npc_interaction()
+                            info_target = selected_entity
                             if isinstance(info_target, CombatCompanion) and not info_target.dismissed:
                                 self.open_companion_menu(info_target)
                                 return True
@@ -7147,8 +7169,7 @@ class Game:
                             self.message_log.add_message(self._describe_surroundings(), (180, 220, 255))
                             return True
 
-                        if self.game_state == GameState.OVERWORLD:
-                            npc = self.check_overworld_npc_interaction()
+                        if self.game_state in (GameState.OVERWORLD, GameState.TAVERN):
 
                             if self.interaction_mode == InteractionMode.STEAL:
                                 # Encounter victims are being rescued, not robbed,
@@ -7163,7 +7184,7 @@ class Game:
                                 # Ground loot only -- NPCs (talk/trade/rescue) are not
                                 # reachable through F while in Interact mode, same way they
                                 # aren't reachable through Steal mode above.
-                                if self.handle_item_pickup():
+                                if self.handle_item_pickup(target_position):
                                     return True
                                 self.message_log.add_message("There's nothing here to grab.", (150, 150, 150))
                                 return True
@@ -7199,12 +7220,12 @@ class Game:
                                 self.stories.fire_talk(npc, instigator=self.player)
                                 return True
 
-                            landmark = self.check_overworld_landmark_interaction()
+                            landmark = self.check_overworld_landmark_interaction(target_position)
                             if landmark:
                                 self.interact_with_landmark(landmark)
                                 return True
 
-                            monster = self.check_adjacent_monster_interaction()
+                            monster = selected_entity if isinstance(selected_entity, Monster) else None
                             if monster:
                                 self.message_log.add_message(
                                     f'{monster.name}: "{monster.get_dialogue()}"', (200, 200, 255)
@@ -7214,13 +7235,14 @@ class Game:
                         if self.interaction_mode == InteractionMode.INTERACT:
                             # Reached for GameState.DUNGEON (the OVERWORLD branch above
                             # already returned before getting here for that state).
-                            if self.handle_item_pickup():
+                            if self.handle_item_pickup(target_position):
                                 return True
                             self.message_log.add_message("There's nothing here to grab.", (150, 150, 150))
                             return True
 
 
-                        merchant = self.check_dungeon_npc_interaction()  # Check for adjacent NPC
+                        merchant_types = (DungeonHealer, DungeonMerchant, PrisonerNPC, CombatCompanion)
+                        merchant = selected_entity if isinstance(selected_entity, merchant_types) else None
                         if self.game_state == GameState.DUNGEON:
                             if isinstance(merchant, DungeonMerchant) and self.interaction_mode == InteractionMode.DIALOGUE:
                                 merchant.offer_trade(self.player, self)  # Call the trade method for the Merchant
@@ -7285,13 +7307,18 @@ class Game:
                             # INTERACT branch's comment above -- OVERWORLD already
                             # checked/returned via check_adjacent_monster_interaction()
                             # earlier in this handler.
-                            monster = self.check_adjacent_monster_interaction()
+                            monster = selected_entity if isinstance(selected_entity, Monster) else None
                             if monster:
                                 self.message_log.add_message(
                                     f'{monster.name}: "{monster.get_dialogue()}"', (200, 200, 255)
                                 )
                                 return True
 
+                        if self.interaction_mode == InteractionMode.DIALOGUE:
+                            self.message_log.add_message(
+                                "Nothing to interact with on that tile.", (150, 150, 150)
+                            )
+                            return True
 
                 # --- Quick Bar Key Presses ---
                 if self.game_state not in [GameState.CHARACTER_CREATION, GameState.CLASS_SELECTION, GameState.GAME_OVER, GameState.TRADE, GameState.SHOP_MENU]:
@@ -7628,6 +7655,10 @@ class Game:
 
     def handle_targeting_input(self, key):
         """Handles input when in GameState.TARGETING (Mage Hand, etc.)"""
+        if self.interaction_targeting_active:
+            self.handle_interaction_targeting_input(key)
+            return
+
         dx, dy = 0, 0  # Cursor movement directions
 
         # Handle cursor movement
@@ -7668,6 +7699,56 @@ class Game:
             self.player_has_acted = False # Player didn't act if cancelled
             self.player.current_action_state = None # <--- THIS LINE MUST BE HERE
             return # Input handled 
+
+    def open_interaction_targeting(self):
+        """Open a one-tile selector for the player's next interaction."""
+        self._previous_game_state = self.game_state
+        self.interaction_targeting_active = True
+        self._interaction_target_position = None
+        self.targeting_cursor_x = self.player.x
+        self.targeting_cursor_y = self.player.y
+        self.game_state = GameState.TARGETING
+        self.message_log.add_message(
+            "Choose an adjacent tile to interact with (Enter confirms, Esc cancels).",
+            (180, 220, 255),
+        )
+
+    def handle_interaction_targeting_input(self, key):
+        dx, dy = 0, 0
+        if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+            dy = -1
+        elif key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+            dy = 1
+        elif key in (pygame.K_LEFT, pygame.K_a, pygame.K_h):
+            dx = -1
+        elif key in (pygame.K_RIGHT, pygame.K_d, pygame.K_l):
+            dx = 1
+
+        if dx or dy:
+            new_x = self.targeting_cursor_x + dx
+            new_y = self.targeting_cursor_y + dy
+            if (
+                0 <= new_x < self.game_map.width
+                and 0 <= new_y < self.game_map.height
+                and max(abs(new_x - self.player.x), abs(new_y - self.player.y)) <= 1
+            ):
+                self.targeting_cursor_x = new_x
+                self.targeting_cursor_y = new_y
+            return
+
+        if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._interaction_target_position = (
+                self.targeting_cursor_x,
+                self.targeting_cursor_y,
+            )
+            self.interaction_targeting_active = False
+            self.game_state = self._previous_game_state
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f))
+        elif key == pygame.K_ESCAPE:
+            self.interaction_targeting_active = False
+            self._interaction_target_position = None
+            self.game_state = self._previous_game_state
+            self.message_log.add_message("Interaction cancelled.", (150, 150, 150))
 
 
     def handle_shop_menu_input(self, key):
@@ -7962,9 +8043,13 @@ class Game:
         elif is_potion and self.player.quick_bar.get('e') is None:
             self.player.equip_to_quick_bar(item, 'e', self)
 
-    def handle_item_pickup(self):
-        """Check for items at player's position and pick them up."""
-        items_at_player_pos = [item for item in self.game_map.items_on_ground if item.x == self.player.x and item.y == self.player.y and not isinstance(item, Monster)]
+    def handle_item_pickup(self, position=None):
+        """Pick up the first ground item at the player or selected tile."""
+        x, y = position if position is not None else (self.player.x, self.player.y)
+        items_at_player_pos = [
+            item for item in self.game_map.items_on_ground
+            if item.x == x and item.y == y and not isinstance(item, Monster)
+        ]
         if items_at_player_pos:
             item_to_pick_up = items_at_player_pos[0]
             # Ensure it's not a Chest, as Chests are handled by their own 'open' method
@@ -9542,6 +9627,7 @@ class Game:
                     target_type = "destructible"
 
                 cursor_color = (
+                    (100, 255, 170) if self.interaction_targeting_active else
                     (255, 100, 100) if target_type == "monster" else
                     (255, 200, 100) if target_type == "destructible" else
                     (100, 100, 255)
@@ -10771,7 +10857,10 @@ class Game:
         # tint only the cursor tile itself.
         if self.game_state == GameState.TARGETING:
             cx, cy = self.targeting_cursor_x, self.targeting_cursor_y
-            ability_color = (180, 40, 40, 20)
+            ability_color = (
+                (30, 150, 100, 55)
+                if self.interaction_targeting_active else (180, 40, 40, 20)
+            )
             if self.ability_in_use is not None and hasattr(self.ability_in_use, 'get_highlight_color'):
                 ability_color = self.ability_in_use.get_highlight_color()
             cursor_overlay = pygame.Surface((config.TILE_SIZE, config.TILE_SIZE), pygame.SRCALPHA)

@@ -446,21 +446,18 @@ def _build_controls(game) -> list[str]:
     gs = game.game_state
     controls = []
     if gs == "overworld":
-        npc = game.check_overworld_npc_interaction()
-        if npc:
-            controls.append(f"F → {npc.name}")
-        else:
-            controls.append("F1 talk/ F2 steal/ F3 use/ F4 info")
+        controls.append("F  choose adjacent tile")
+        controls.append("F1 talk/ F2 steal/ F3 use/ F4 info")
         controls += ["R  rest",
                      "I  inventory",]
     elif gs == "dungeon":
-        npc = game.check_dungeon_npc_interaction()
-        if npc:
-            controls.append(f"F → {npc.name}")
-        else:
-            controls.append("F1 talk/ F2 steal/ F3 use/ F4 info")
+        controls.append("F  choose adjacent tile")
+        controls.append("F1 talk/ F2 steal/ F3 use/ F4 info")
         controls += ["R  rest",
                      "I  inventory", "C  character sheet", ]
+    elif gs == "tavern":
+        controls.append("F  choose adjacent tile")
+        controls.append("F1 talk/ F2 steal/ F3 use/ F4 info")
     elif gs == "inventory":
         controls += ["I  close", "↑↓  navigate", "Enter  select"]
     elif gs == "inventory_menu":
@@ -470,5 +467,8 @@ def _build_controls(game) -> list[str]:
     elif gs == "trade":
         controls += ["buy <item>", "sell <item>"]
     elif gs == "targeting":
-        controls += ["arrows  move cursor", "Enter  confirm", "Esc  cancel"]
+        if getattr(game, "interaction_targeting_active", False):
+            controls += ["arrows  select adjacent tile", "Enter  interact", "Esc  cancel"]
+        else:
+            controls += ["arrows  move cursor", "Enter  confirm", "Esc  cancel"]
     return controls
