@@ -1,6 +1,9 @@
 import heapq
 from world.water_features import is_water_tile
 
+FOLLOWER_PATHFINDING_MAX_EXPANSIONS = 400
+
+
 class Node:
     __slots__ = ('parent', 'position', 'g', 'h', 'f')  # reduces memory + lookup cost
 
@@ -136,3 +139,91 @@ def astar(game_map, start, end, entities=None, moving_entity=None, ignore_destru
             open_dict[neighbor_pos] = new_node
 
     return None
+
+
+def follow_target_step(entity, target, owner, game_map, game_instance):
+    target_key = (id(target), target.x, target.y)
+    if getattr(entity, "_owner_path_target", None) != target_key:
+        entity._owner_path = None
+        entity._debug_path = None
+        entity._owner_path_target = target_key
+
+    if max(abs(entity.x - target.x), abs(entity.y - target.y)) <= 1:
+        entity._owner_path = None
+        entity._debug_path = None
+        return False
+
+    def can_step(x, y):
+        if not game_map.is_walkable(x, y):
+            return False
+        return not any(
+            other is not entity
+            and other.x == x
+            and other.y == y
+            and (
+                other is owner
+                or other is target
+                or getattr(other, "blocks_movement", False)
+                or getattr(other, "follows_player", False)
+            )
+            for other in game_instance.entities
+        )
+
+    replan = bool(entity._owner_path)
+    if entity._owner_path and entity._owner_path[0] == (entity.x, entity.y):
+        if len(entity._owner_path) > 1:
+            next_x, next_y = entity._owner_path[1]
+            if can_step(next_x, next_y):
+                entity.x, entity.y = next_x, next_y
+                entity._owner_path = entity._owner_path[1:]
+                entity._debug_path = entity._owner_path
+                return True
+        entity._owner_path = None
+        entity._debug_path = None
+    elif entity._owner_path:
+        entity._owner_path = None
+        entity._debug_path = None
+
+    dx = (target.x > entity.x) - (target.x < entity.x)
+    dy = (target.y > entity.y) - (target.y < entity.y)
+    next_x, next_y = entity.x + dx, entity.y + dy
+    if not replan and can_step(next_x, next_y):
+        entity.x, entity.y = next_x, next_y
+        entity._owner_path = None
+        entity._debug_path = None
+        return True
+
+    blocking_entities = [
+        other for other in game_instance.entities
+        if other is owner
+        or other is target
+        or getattr(other, "blocks_movement", False)
+        or getattr(other, "follows_player", False)
+    ]
+    path = astar(
+        game_map,
+        (entity.x, entity.y),
+        (target.x, target.y),
+        entities=blocking_entities,
+        moving_entity=entity,
+        max_expansions=FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+    )
+    if not path or len(path) < 2:
+        entity._owner_path = None
+        entity._debug_path = None
+        if target is not owner:
+            return follow_target_step(entity, owner, owner, game_map, game_instance)
+        return False
+
+    next_x, next_y = path[1]
+    if not can_step(next_x, next_y):
+        entity._owner_path = None
+        entity._debug_path = path
+        if target is not owner:
+            return follow_target_step(entity, owner, owner, game_map, game_instance)
+        return False
+
+    entity.x, entity.y = next_x, next_y
+    entity._owner_path = path[1:]
+    entity._debug_path = entity._owner_path
+    return True

@@ -3,7 +3,7 @@ from entities.base_entity import NPC # Reusing NPC as a base for simplicity
 from entities.monster import Monster
 from entities.dungeon_npcs import DungeonHealer, DungeonMerchant
 from core.status_effects import Poisoned, AcidBurned, Burning, Restrained, Frightened, is_restrained
-from core.pathfinding import astar
+from core.pathfinding import astar, FOLLOWER_PATHFINDING_MAX_EXPANSIONS, follow_target_step
 from core import game
 from core.floating_text import FloatingText
 
@@ -21,7 +21,7 @@ from core.floating_text import FloatingText
 # toward astar()'s uncapped default of 4000 is exactly what turns "the
 # player has an Imp, a Celestial, and two escort companions active at
 # once" into a visible stutter/freeze.
-SUMMON_PATHFINDING_MAX_EXPANSIONS = 400
+SUMMON_PATHFINDING_MAX_EXPANSIONS = FOLLOWER_PATHFINDING_MAX_EXPANSIONS
 
 
 def _chebyshev_distance(ax, ay, bx, by):
@@ -71,85 +71,10 @@ class SummonedEntity(NPC):
         # Specific summons (like a combat pet) would have their own logic here.
         pass
 
-    def _can_follow_step_to(self, x, y, game_map, game_instance):
-        if not game_map.is_walkable(x, y):
-            return False
-        return not any(
-            entity is not self and entity.x == x and entity.y == y
-            and getattr(entity, "blocks_movement", False)
-            for entity in game_instance.entities
-        )
-
     def _follow_owner(self, game_map, game_instance, target=None):
-        """Follow one cached A* route around obstacles before replanning."""
         if target is None:
             target = game_instance.get_follow_target(self)
-        target_key = (id(target), target.x, target.y)
-        if self._owner_path_target != target_key:
-            self._owner_path = None
-            self._debug_path = None
-            self._owner_path_target = target_key
-
-        if _chebyshev_distance(self.x, self.y, target.x, target.y) <= 1:
-            self._owner_path = None
-            self._debug_path = None
-            return False
-
-        replan = bool(self._owner_path)
-        if self._owner_path and self._owner_path[0] == (self.x, self.y):
-            if len(self._owner_path) > 1:
-                next_x, next_y = self._owner_path[1]
-                if self._can_follow_step_to(next_x, next_y, game_map, game_instance):
-                    self.x, self.y = next_x, next_y
-                    self._owner_path = self._owner_path[1:]
-                    self._debug_path = self._owner_path
-                    return True
-            self._owner_path = None
-            self._debug_path = None
-        elif self._owner_path:
-            self._owner_path = None
-            self._debug_path = None
-
-        dx = (target.x > self.x) - (target.x < self.x)
-        dy = (target.y > self.y) - (target.y < self.y)
-        next_x, next_y = self.x + dx, self.y + dy
-        if not replan and self._can_follow_step_to(next_x, next_y, game_map, game_instance):
-            self.x, self.y = next_x, next_y
-            self._owner_path = None
-            self._debug_path = None
-            return True
-
-        blocking_entities = [
-            entity for entity in game_instance.entities
-            if (
-                entity is self.owner
-                or entity is target
-                or getattr(entity, "blocks_movement", False)
-            )
-        ]
-        path = astar(
-            game_map, (self.x, self.y), (target.x, target.y),
-            entities=blocking_entities, moving_entity=self,
-            max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
-        )
-        if not path or len(path) < 2:
-            self._owner_path = None
-            self._debug_path = None
-            if target is not self.owner:
-                return self._follow_owner(game_map, game_instance, self.owner)
-            return False
-
-        next_x, next_y = path[1]
-        if not self._can_follow_step_to(next_x, next_y, game_map, game_instance):
-            self._owner_path = None
-            self._debug_path = path
-            if target is not self.owner:
-                return self._follow_owner(game_map, game_instance, self.owner)
-            return False
-        self.x, self.y = next_x, next_y
-        self._owner_path = path[1:]
-        self._debug_path = self._owner_path
-        return True
+        return follow_target_step(self, target, self.owner, game_map, game_instance)
 
     def tick_duration(self, game_instance):
         """Decrements the summon's duration each turn."""

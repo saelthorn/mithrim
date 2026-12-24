@@ -1008,6 +1008,8 @@ def render_party_menu(game):
             subtitle = f"Lv {member.level} {member.companion_class.name}"
         elif member in game.companions:
             subtitle = "Escort"
+        elif getattr(member, "has_been_freed", False):
+            subtitle = "Dungeon NPC"
         else:
             subtitle = "Summon"
         _blit(surf, fSm, subtitle, _TEXT_DIM, rect.x + 54, rect.y + 24)
@@ -1026,11 +1028,18 @@ def render_party_menu(game):
         _blit_wrap(surf, fSm, "No follower selected.", _TEXT_DIM, col2_x, y2, col_w)
     elif companion is None:
         y2 = _section_label(surf, fSec, "FOLLOWER", col2_x, y2, col_w)
-        follower_type = "Escort" if selected in game.companions else "Summon"
+        if selected in game.companions:
+            follower_type = "Escort"
+        elif getattr(selected, "has_been_freed", False):
+            follower_type = "Dungeon NPC"
+        else:
+            follower_type = "Summon"
         y2 = _info_row(surf, fSm, fN, "Name", selected.name, selected.color, col2_x, y2, col_w)
         y2 = _info_row(surf, fSm, fN, "Type", follower_type, _TEXT_BRIGHT, col2_x, y2, col_w)
         if follower_type == "Escort":
             status = "Escorting to an inn"
+        elif follower_type == "Dungeon NPC":
+            status = "Following to the dungeon exit"
         elif getattr(selected, "duration", 0):
             status = f"{selected.turns_left} turns remaining"
         else:

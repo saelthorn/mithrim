@@ -4,6 +4,7 @@ from core.floating_text import FloatingText
 
 
 from core.game import GameState
+from core.pathfinding import follow_target_step
 
 from items.items import (
     torch, throwing_knife, lesser_healing_potion, greater_healing_potion, meat, green_apple, fromage, bread, mushroom, 
@@ -286,9 +287,13 @@ class PrisonerNPC(NPC):
         self.reward_item    = self._make_reward()
         self.has_been_freed = False
         self.reward_given   = False   # True once the player has collected the reward
-        self.follow_player  = False
+        self.follows_player = False
+        self.owner          = None
         self.wander_on_own  = False
         self.has_escaped    = False
+        self._owner_path = None
+        self._owner_path_target = None
+        self._debug_path = None
 
     # ── NPC interface ──────────────────────────────────────────────────────
 
@@ -385,7 +390,7 @@ class PrisonerNPC(NPC):
         prisoners = [
             entity for entity in game.entities
             if isinstance(entity, PrisonerNPC)
-            and entity.follow_player
+            and entity.follows_player
             and not entity.has_escaped
         ]
         if not prisoners:
@@ -405,37 +410,14 @@ class PrisonerNPC(NPC):
         )
 
     def check_escort_exit(self, player, game):
-        if self.follow_player and self._is_near_exit((player.x, player.y), game):
+        if self.follows_player and self._is_near_exit((player.x, player.y), game):
             self._escape_with_escorted_prisoners(game)
             return True
         return False
 
     def _move_towards_player(self, player, game_map, game):
-        if max(abs(self.x - player.x), abs(self.y - player.y)) <= 1:
-            return
-
-        from core.pathfinding import astar
-
-        path = astar(
-            game_map,
-            (self.x, self.y),
-            (player.x, player.y),
-            entities=[entity for entity in game.entities if entity is not self],
-            moving_entity=self,
-        )
-        if not path or len(path) < 2:
-            return
-
-        next_x, next_y = path[1]
-        occupied = any(
-            entity is not self
-            and getattr(entity, "alive", False)
-            and entity.x == next_x
-            and entity.y == next_y
-            for entity in game.entities
-        )
-        if game_map.is_walkable(next_x, next_y) and not occupied:
-            self.x, self.y = next_x, next_y
+        target = game.get_follow_target(self)
+        follow_target_step(self, target, self.owner, game_map, game)
 
     def _wander(self, game_map, game):
         moves = [
@@ -464,7 +446,7 @@ class PrisonerNPC(NPC):
         if not self.has_been_freed or self.has_escaped:
             return
 
-        if self.follow_player:
+        if self.follows_player:
             if self.check_escort_exit(player, game):
                 return
             self._move_towards_player(player, game_map, game)

@@ -3836,8 +3836,11 @@ class Game:
             return
 
         if key == pygame.K_1:
-            dungeon_npc.follow_player = True
+            dungeon_npc.follows_player = True
+            dungeon_npc.owner = self.player
             dungeon_npc.wander_on_own = False
+            dungeon_npc._owner_path = None
+            dungeon_npc._owner_path_target = None
             self.message_log.add_message(
                 f"You agree to lead {dungeon_npc.name} to the exit.",
                 (100, 255, 150),
@@ -3846,8 +3849,11 @@ class Game:
             self.game_state = return_state
             self._dungeon_npc_menu_target = None
         elif key == pygame.K_2:
-            dungeon_npc.follow_player = False
+            dungeon_npc.follows_player = False
+            dungeon_npc.owner = None
             dungeon_npc.wander_on_own = True
+            dungeon_npc._owner_path = None
+            dungeon_npc._owner_path_target = None
             self.message_log.add_message(
                 f"You leave {dungeon_npc.name} to find their own way out.",
                 (180, 180, 180),
@@ -4067,6 +4073,7 @@ class Game:
             list(self.combat_companions)
             + list(self.companions)
             + [entity for entity in self.entities if isinstance(entity, SummonedEntity)]
+            + [entity for entity in self.entities if isinstance(entity, PrisonerNPC)]
         )
         followers = []
         seen = set()
@@ -6036,7 +6043,7 @@ class Game:
             source_level = self.current_level
             escorted_prisoners = [
                 entity for entity in self.entities
-                if isinstance(entity, PrisonerNPC) and entity.follow_player
+                if isinstance(entity, PrisonerNPC) and entity.follows_player
             ]
             new_level = self.current_level + 1
             self.message_log.add_message(f"Going down to level {new_level}...", (100, 200, 255))
@@ -6046,7 +6053,7 @@ class Game:
             source_level = self.current_level
             escorted_prisoners = [
                 entity for entity in self.entities
-                if isinstance(entity, PrisonerNPC) and entity.follow_player
+                if isinstance(entity, PrisonerNPC) and entity.follows_player
             ]
             new_level = self.current_level - 1
             self.message_log.add_message(f"Going up to level {new_level}...", (100, 200, 255))
@@ -8187,6 +8194,29 @@ class Game:
                 fallback = target
         return fallback
 
+    def _swap_player_with_dungeon_follower(self, dungeon_npc):
+        dungeon_npc.x, self.player.x = self.player.x, dungeon_npc.x
+        dungeon_npc.y, self.player.y = self.player.y, dungeon_npc.y
+        self.message_log.add_message(
+            f"You swap places with {dungeon_npc.name}.",
+            (200, 220, 255),
+        )
+        self.player_has_acted = True
+
+        if self.game_state == GameState.DUNGEON:
+            for entity in self.entities:
+                if isinstance(entity, PrisonerNPC) and entity.check_escort_exit(self.player, self):
+                    break
+            stairs_direction = self.check_stairs_interaction()
+            if stairs_direction:
+                self.handle_level_transition(stairs_direction)
+
+        self.update_fov()
+        self.minimap_needs_redraw = True
+        self.camera.target_x = float(self.player.x)
+        self.camera.target_y = float(self.player.y)
+        return True
+
     def handle_player_action(self, dx, dy):
         new_x = self.player.x + dx
         new_y = self.player.y + dy
@@ -8321,6 +8351,8 @@ class Game:
                 if isinstance(target_at_new_pos, Monster):
                     self.handle_player_attack(target_at_new_pos, self)  # Player attacks monster
                     return True  # Action taken
+                elif isinstance(target_at_new_pos, PrisonerNPC) and target_at_new_pos.follows_player:
+                    return self._swap_player_with_dungeon_follower(target_at_new_pos)
                 elif isinstance(target_at_new_pos, DungeonHealer):
                     target_at_new_pos.offer_rest(self.player, self)
                     return True
@@ -8377,6 +8409,8 @@ class Game:
                                 return False
                     else:
                         if getattr(entity, 'x', None) == new_x and getattr(entity, 'y', None) == new_y:
+                            if isinstance(entity, PrisonerNPC) and entity.follows_player:
+                                return self._swap_player_with_dungeon_follower(entity)
                             # Check if it's a summoned entity - if so, swap positions
                             if isinstance(entity, SummonedEntity):
                                 entity.x, self.player.x = self.player.x, entity.x
