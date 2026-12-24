@@ -286,6 +286,9 @@ class PrisonerNPC(NPC):
         self.reward_item    = self._make_reward()
         self.has_been_freed = False
         self.reward_given   = False   # True once the player has collected the reward
+        self.follow_player  = False
+        self.wander_on_own  = False
+        self.has_escaped    = False
 
     # ── NPC interface ──────────────────────────────────────────────────────
 
@@ -357,6 +360,130 @@ class PrisonerNPC(NPC):
                 self.reward_item.color,
             )
 
+    def _is_near_up_stairs(self, position, game):
+        exit_position = getattr(game, "stairs_positions", {}).get("up")
+        return (
+            exit_position is not None
+            and max(abs(position[0] - exit_position[0]), abs(position[1] - exit_position[1])) <= 1
+        )
+
+    def _is_near_exit(self, position, game):
+        return game.current_level == 1 and self._is_near_up_stairs(position, game)
+
+    def _escape(self, game):
+        self.has_escaped = True
+        self.alive = False
+        game.message_log.add_message(
+            f"{self.name} found the exit and escaped the dungeon.",
+            (100, 255, 150),
+        )
+        game.floating_texts.append(
+            FloatingText(self.x, self.y, "ESCAPED!", (100, 255, 150), y_speed=0.5)
+        )
+
+    def _escape_with_escorted_prisoners(self, game):
+        prisoners = [
+            entity for entity in game.entities
+            if isinstance(entity, PrisonerNPC)
+            and entity.follow_player
+            and not entity.has_escaped
+        ]
+        if not prisoners:
+            return
+
+        for prisoner in prisoners:
+            prisoner.has_escaped = True
+            prisoner.alive = False
+            game.floating_texts.append(
+                FloatingText(prisoner.x, prisoner.y, "ESCAPED!", (100, 255, 150), y_speed=0.5)
+            )
+
+        game.message_log.add_message(
+            f"You have successfully led {len(prisoners)} prisoner"
+            f"{'s' if len(prisoners) != 1 else ''} to the exit; they are now free.",
+            (100, 255, 150),
+        )
+
+    def check_escort_exit(self, player, game):
+        if self.follow_player and self._is_near_exit((player.x, player.y), game):
+            self._escape_with_escorted_prisoners(game)
+            return True
+        return False
+
+    def _move_towards_player(self, player, game_map, game):
+        if max(abs(self.x - player.x), abs(self.y - player.y)) <= 1:
+            return
+
+        from core.pathfinding import astar
+
+        path = astar(
+            game_map,
+            (self.x, self.y),
+            (player.x, player.y),
+            entities=[entity for entity in game.entities if entity is not self],
+            moving_entity=self,
+        )
+        if not path or len(path) < 2:
+            return
+
+        next_x, next_y = path[1]
+        occupied = any(
+            entity is not self
+            and getattr(entity, "alive", False)
+            and entity.x == next_x
+            and entity.y == next_y
+            for entity in game.entities
+        )
+        if game_map.is_walkable(next_x, next_y) and not occupied:
+            self.x, self.y = next_x, next_y
+
+    def _wander(self, game_map, game):
+        moves = [
+            (self.x + dx, self.y + dy)
+            for dx, dy in (
+                (-1, -1), (0, -1), (1, -1), (-1, 0),
+                (1, 0), (-1, 1), (0, 1), (1, 1),
+            )
+        ]
+        random.shuffle(moves)
+        for next_x, next_y in moves:
+            if not game_map.is_walkable(next_x, next_y):
+                continue
+            if any(
+                entity is not self
+                and getattr(entity, "alive", False)
+                and entity.x == next_x
+                and entity.y == next_y
+                for entity in game.entities
+            ):
+                continue
+            self.x, self.y = next_x, next_y
+            return
+
+    def take_turn(self, player, game_map, game):
+        if not self.has_been_freed or self.has_escaped:
+            return
+
+        if self.follow_player:
+            if self.check_escort_exit(player, game):
+                return
+            self._move_towards_player(player, game_map, game)
+            return
+
+        if not self.wander_on_own:
+            return
+
+        if self._is_near_exit((self.x, self.y), game):
+            self._escape(game)
+            return
+        if game.current_level > 1 and self._is_near_up_stairs((self.x, self.y), game):
+            if game.send_ignored_prisoner_up(self):
+                return
+        self._wander(game_map, game)
+        if self._is_near_exit((self.x, self.y), game):
+            self._escape(game)
+        elif game.current_level > 1 and self._is_near_up_stairs((self.x, self.y), game):
+            game.send_ignored_prisoner_up(self)
 
 
 

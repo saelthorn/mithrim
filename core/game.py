@@ -29,6 +29,7 @@ class GameState:
     PARTY_MENU = "party_menu"  # G -- follower roster and companion equipment
     COMPANION_MENU = "companion_menu"  # A recruited CombatCompanion's stance/dismiss choice menu
     RECRUIT_MENU = "recruit_menu"  # A tavern patron's hire/decline choice menu
+    DUNGEON_NPC_MENU = "dungeon_npc_menu"  # A freed dungeon NPC's escort choice
     REST_MENU = "rest_menu"  # Player short rest / long rest choice menu
     GAME_OVER = "game_over" # NEW: Add GAME_OVER state
     OVERWORLD = "overworld"  # Cellular-automata overworld map (dungeon_generator's sibling)
@@ -624,6 +625,8 @@ class Game:
         self._companion_menu_return_state = GameState.OVERWORLD  # Where COMPANION_MENU itself returns to (see open_companion_menu())
         self._recruit_menu_target = None  # Tavern patron (Townsfolk) awaiting player's hire/decline choice
         self._recruit_menu_return_state = GameState.OVERWORLD  # Where RECRUIT_MENU itself returns to (see open_recruit_menu())
+        self._dungeon_npc_menu_target = None
+        self._dungeon_npc_menu_return_state = GameState.DUNGEON
         self._rest_menu_target = None  # Player rest choice menu target
         self._world_encounter_target = None    # Scenario dict awaiting the player's choice
         self._world_encounter_story_id = None  # StoryInstance id backing the currently-offered/active encounter
@@ -3819,6 +3822,42 @@ class Game:
             self.game_state = return_state
             self._recruit_menu_target = None
 
+    def open_dungeon_npc_menu(self, dungeon_npc):
+        self._previous_game_state = self.game_state
+        self._dungeon_npc_menu_return_state = self.game_state
+        self._dungeon_npc_menu_target = dungeon_npc
+        self.game_state = GameState.DUNGEON_NPC_MENU
+
+    def handle_dungeon_npc_menu_input(self, key):
+        dungeon_npc = self._dungeon_npc_menu_target
+        return_state = self._dungeon_npc_menu_return_state or GameState.DUNGEON
+        if not dungeon_npc:
+            self.game_state = return_state
+            return
+
+        if key == pygame.K_1:
+            dungeon_npc.follow_player = True
+            dungeon_npc.wander_on_own = False
+            self.message_log.add_message(
+                f"You agree to lead {dungeon_npc.name} to the exit.",
+                (100, 255, 150),
+            )
+            dungeon_npc.check_escort_exit(self.player, self)
+            self.game_state = return_state
+            self._dungeon_npc_menu_target = None
+        elif key == pygame.K_2:
+            dungeon_npc.follow_player = False
+            dungeon_npc.wander_on_own = True
+            self.message_log.add_message(
+                f"You leave {dungeon_npc.name} to find their own way out.",
+                (180, 180, 180),
+            )
+            self.game_state = return_state
+            self._dungeon_npc_menu_target = None
+        elif key == pygame.K_ESCAPE:
+            self.game_state = return_state
+            self._dungeon_npc_menu_target = None
+
     def _try_recruit_patron(self, patron):
         """
         Resolve a tavern patron's stashed visual_race/visual_class
@@ -5047,6 +5086,66 @@ class Game:
             ],
         }
 
+    def send_ignored_prisoner_up(self, prisoner):
+        if self.current_level <= 1:
+            return False
+
+        destination = self.dungeon_levels.get(self._dungeon_level_key(self.current_level - 1))
+        if destination is None:
+            self.message_log.add_message(
+                f"{prisoner.name} cannot find the stairs to the upper floor.",
+                (180, 180, 180),
+            )
+            return False
+
+        destination_map = destination["map"]
+        landing = destination["stairs_positions"].get(
+            "down",
+            destination["stairs_positions"].get("up"),
+        )
+        if landing is None:
+            self.message_log.add_message(
+                f"{prisoner.name} cannot find the stairs to the upper floor.",
+                (180, 180, 180),
+            )
+            return False
+
+        occupied = {
+            (entity.x, entity.y)
+            for entity in destination["entities"]
+            if getattr(entity, "alive", False)
+        }
+        landing_candidates = [landing] + [
+            (landing[0] + dx, landing[1] + dy)
+            for dx, dy in (
+                (-1, -1), (0, -1), (1, -1), (-1, 0),
+                (1, 0), (-1, 1), (0, 1), (1, 1),
+            )
+        ]
+        arrival = next(
+            (
+                position for position in landing_candidates
+                if destination_map.is_walkable(*position) and position not in occupied
+            ),
+            None,
+        )
+        if arrival is None:
+            self.message_log.add_message(
+                f"{prisoner.name} cannot find room to climb to the upper floor.",
+                (180, 180, 180),
+            )
+            return False
+
+        escaped_floor_prisoner = copy.deepcopy(prisoner)
+        escaped_floor_prisoner.x, escaped_floor_prisoner.y = arrival
+        destination["entities"].append(escaped_floor_prisoner)
+        prisoner.alive = False
+        self.message_log.add_message(
+            f"{prisoner.name} climbs to the upper floor, still searching for the exit.",
+            (180, 180, 180),
+        )
+        return True
+
     def _restore_dungeon_level(self, level_number, spawn_on_stairs_up):
         """
         Reload a previously-visited dungeon level from self.dungeon_levels
@@ -5855,6 +5954,33 @@ class Game:
                     return 'up'
         return None
 
+    def _carry_escorted_prisoners(self, prisoners, source_level):
+        prisoners = [prisoner for prisoner in prisoners if prisoner.alive and not prisoner.has_escaped]
+        if not prisoners:
+            return
+
+        source = self.dungeon_levels.get(self._dungeon_level_key(source_level))
+        if source is not None:
+            source["entities"] = [
+                entity for entity in source["entities"]
+                if entity not in prisoners
+            ]
+
+        taken_positions = {
+            (entity.x, entity.y)
+            for entity in self.entities
+            if getattr(entity, "alive", False)
+        }
+        for prisoner in prisoners:
+            if prisoner in self.entities:
+                continue
+            prisoner.x, prisoner.y = self._find_open_tile_near_player(taken_positions)
+            taken_positions.add((prisoner.x, prisoner.y))
+            self.entities.append(prisoner)
+            prisoner.roll_initiative()
+            self.turn_order.append(prisoner)
+        self._resort_turn_order_preserving_current()
+
     def handle_level_transition(self, direction):
         # Fire tiles, floating combat text, and bloodstains are transient,
         # per-visit effects, not part of a level's persistent layout -- clear
@@ -5872,13 +5998,25 @@ class Game:
             self.bloodstains.clear()
 
         if direction == 'down':
+            source_level = self.current_level
+            escorted_prisoners = [
+                entity for entity in self.entities
+                if isinstance(entity, PrisonerNPC) and entity.follow_player
+            ]
             new_level = self.current_level + 1
             self.message_log.add_message(f"Going down to level {new_level}...", (100, 200, 255))
             self.generate_level(new_level, spawn_on_stairs_up=False)
+            self._carry_escorted_prisoners(escorted_prisoners, source_level)
         elif direction == 'up' and self.current_level > 1:
+            source_level = self.current_level
+            escorted_prisoners = [
+                entity for entity in self.entities
+                if isinstance(entity, PrisonerNPC) and entity.follow_player
+            ]
             new_level = self.current_level - 1
             self.message_log.add_message(f"Going up to level {new_level}...", (100, 200, 255))
             self.generate_level(new_level, spawn_on_stairs_up=True)
+            self._carry_escorted_prisoners(escorted_prisoners, source_level)
         elif direction == 'up' and self.current_level == 1:
             # Leaving the dungeon entirely -- persist level 1's current state
             # (same as generate_level() does between levels) before switching
@@ -6774,6 +6912,11 @@ class Game:
                     self.handle_recruit_menu_input(event.key)
                     return True  # Consume all input while menu is open
 
+                # --- Freed Dungeon NPC Escort Menu ---
+                elif self.game_state == GameState.DUNGEON_NPC_MENU:
+                    self.handle_dungeon_npc_menu_input(event.key)
+                    return True
+
                 # --- Rest Menu ---
                 elif self.game_state == GameState.REST_MENU:
                     self.handle_rest_menu_input(event.key)
@@ -7045,11 +7188,9 @@ class Game:
                                 merchant.offer_rest(self.player, self)
                                 return True
                             elif isinstance(merchant, PrisonerNPC) and merchant.has_been_freed:
-                                # Give the reward first (only fires once), then show dialogue.
+                                # Preserve the one-time reward and offer the prisoner an escort.
                                 merchant.give_reward(self.player, self)
-                                self.message_log.add_message(
-                                    f'{merchant.name}: "{merchant.get_dialogue()}"', (220, 200, 140)
-                                )
+                                self.open_dungeon_npc_menu(merchant)
                                 self.stories.fire_talk(merchant, instigator=self.player)
                                 return True
                             elif isinstance(merchant, PrisonerNPC) and self.interaction_mode == InteractionMode.DIALOGUE:
@@ -8282,6 +8423,10 @@ class Game:
                 
                 self.update_fov()
                 self.minimap_needs_redraw = True # Player moved, minimap needs redraw
+                if self.game_state == GameState.DUNGEON:
+                    for entity in self.entities:
+                        if isinstance(entity, PrisonerNPC) and entity.check_escort_exit(self.player, self):
+                            break
                 stairs_dir = self.check_stairs_interaction()
                 if stairs_dir:
                     self.handle_level_transition(stairs_dir)
@@ -9454,6 +9599,9 @@ class Game:
         if self.game_state == GameState.RECRUIT_MENU and self._recruit_menu_target:
             self.render_recruit_menu()
 
+        if self.game_state == GameState.DUNGEON_NPC_MENU and self._dungeon_npc_menu_target:
+            self.render_dungeon_npc_menu()
+
         # Short rest / long rest overlay — drawn over the world, under nothing else
         if self.game_state == GameState.REST_MENU and self._rest_menu_target:
             self.render_rest_menu()
@@ -9870,6 +10018,39 @@ class Game:
             y += font_body.get_linesize() + 1
             self.screen.blit(s_surf, (sx + PAD, y))
             y += font_body.get_linesize() + 6
+
+    def render_dungeon_npc_menu(self):
+        dungeon_npc = self._dungeon_npc_menu_target
+        if dungeon_npc is None:
+            return
+
+        try:
+            font_title = pygame.font.SysFont("consolas", 16, bold=True)
+            font_body = pygame.font.SysFont("consolas", 14)
+        except Exception:
+            font_title = pygame.font.Font(None, 18)
+            font_body = pygame.font.Font(None, 16)
+
+        width, height = 440, 150
+        x = (config.GAME_AREA_WIDTH - width) // 2
+        y = (config.SCREEN_HEIGHT - height) // 2
+        background = pygame.Surface((width, height), pygame.SRCALPHA)
+        background.fill((10, 8, 14, 220))
+        self.screen.blit(background, (x, y))
+        pygame.draw.rect(self.screen, (200, 160, 120), (x, y, width, height), 2, border_radius=4)
+
+        title = font_title.render(f"  {dungeon_npc.name}", True, (220, 190, 150))
+        self.screen.blit(title, (x + 14, y + 14))
+        pygame.draw.line(self.screen, (60, 60, 75), (x + 14, y + 38), (x + width - 14, y + 38))
+
+        options = [
+            ("[1] Lead the prisoner to the exit", (100, 255, 150)),
+            ("[2] Ignore the prisoner", (180, 180, 180)),
+            ("ESC Cancel", (120, 120, 130)),
+        ]
+        for index, (text, color) in enumerate(options):
+            surface = font_body.render(text, True, color)
+            self.screen.blit(surface, (x + 18, y + 50 + index * 27))
 
     def render_rest_menu(self):
         """Draw the short rest / long rest choice popup over the map."""
