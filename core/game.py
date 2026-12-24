@@ -800,6 +800,7 @@ class Game:
         self._party_card_rects = {}      # Set by render_party_menu each frame
         self._party_slot_rects = {}
         self._party_gear_rects = {}
+        self._party_order_rects = {}
 
         self.menu_open = None
 
@@ -4201,6 +4202,26 @@ class Game:
                 self.selected_party_index = index
                 return
         companion = self._selected_party_companion()
+        if companion is not None:
+            for index, rect in self._party_order_rects.items():
+                if rect.collidepoint(pos):
+                    stances = (
+                        CompanionStance.WEAKEST,
+                        CompanionStance.NEAREST,
+                        CompanionStance.FARTHEST,
+                        CompanionStance.PROTECT,
+                        CompanionStance.PASSIVE,
+                    )
+                    if index < len(stances):
+                        stance = stances[index]
+                        companion.set_stance(stance, self)
+                    else:
+                        companion.dismiss(self)
+                        followers = self.following_npcs()
+                        self.selected_party_index = min(
+                            self.selected_party_index, max(0, len(followers) - 1)
+                        )
+                    return
         if companion is None:
             return
         for slot_key, rect in self._party_slot_rects.items():

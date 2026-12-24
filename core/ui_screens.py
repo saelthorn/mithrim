@@ -3,7 +3,7 @@ import graphics
 import config
 from items.items import CampfireKit, Weapon, Helmet, Armor, Boots, FocusItem, OffHand, Potion, Food, Accessory, Tools, Junk, format_price
 from world.world_map import chunk_local_to_world_position, ChunkBiome
-from entities.companions import CombatCompanion, CompanionMood
+from entities.companions import CombatCompanion, CompanionMood, CompanionStance
 
 # ── Palette ──────────────────────────────────────────────────────────────────
 
@@ -959,6 +959,7 @@ def render_party_menu(game):
     game._party_card_rects = {}
     game._party_slot_rects = {}
     game._party_gear_rects = {}
+    game._party_order_rects = {}
 
     followers = game.following_npcs()
     sel = game.selected_party_index
@@ -973,7 +974,7 @@ def render_party_menu(game):
     pygame.draw.rect(surf, _ACCENT_GOLD, title_rect, 1)
     _blit_center(surf, fHdr, "PARTY", _GOLD, SW // 2, PAD + 8)
 
-    hint = fSm.render("A/D  follower   |   W/S  item   |   Enter  equip   |   1-6  unequip   |   G  close",
+    hint = fSm.render("A/D follower | W/S gear | Enter equip | 1-6 unequip | click orders | G close",
                       True, _TEXT_DIM)
     surf.blit(hint, (SW // 2 - hint.get_width() // 2, SH - PAD - hint.get_height()))
 
@@ -995,7 +996,9 @@ def render_party_menu(game):
     y1 = _section_label(surf, fSec, "FOLLOWING", col1_x, y1, col_w)
     CARD_H = 64
     card_step = CARD_H + 6
-    visible_count = max(1, (content_h - (y1 - content_y) + 6) // card_step)
+    order_panel_h = 116
+    order_panel_y = panel_bottom - order_panel_h
+    visible_count = max(1, (order_panel_y - 8 - y1 + 6) // card_step)
     first_visible = max(0, min(sel - visible_count + 1, len(followers) - visible_count))
     for i in range(first_visible, min(len(followers), first_visible + visible_count)):
         member = followers[i]
@@ -1020,6 +1023,44 @@ def render_party_menu(game):
     if not followers:
         _blit(surf, fSm, "No followers currently.", _TEXT_DIM, col1_x, y1)
         y1 += fSm.get_linesize() + 6
+
+    order_title_y = order_panel_y + 4
+    _section_label(surf, fSec, "STANCE / DISMISS", col1_x, order_title_y, col_w)
+    if companion is None:
+        _blit_wrap(
+            surf, fSm, "Select a combat companion to give orders.",
+            _TEXT_DIM, col1_x, order_title_y + fSec.get_linesize() + 12, col_w,
+        )
+    elif getattr(companion, "is_downed", False):
+        _blit(surf, fSm, "This companion is downed.", _RED,
+              col1_x, order_title_y + fSec.get_linesize() + 12)
+    else:
+        order_options = [
+            ("Focus weakest", CompanionStance.WEAKEST, (255, 180, 180)),
+            ("Focus nearest", CompanionStance.NEAREST, (255, 220, 150)),
+            ("Focus farthest", CompanionStance.FARTHEST, (200, 200, 255)),
+            ("Protect me", CompanionStance.PROTECT, (160, 220, 160)),
+            ("Hold fire", CompanionStance.PASSIVE, (180, 180, 180)),
+            ("Dismiss", None, (255, 140, 140)),
+        ]
+        button_gap = 4
+        button_w = (col_w - button_gap) // 2
+        button_h = 22
+        options_y = order_title_y + fSec.get_linesize() + 10
+        for index, (label, stance, color) in enumerate(order_options):
+            row, column = divmod(index, 2)
+            rect = pygame.Rect(
+                col1_x + column * (button_w + button_gap),
+                options_y + row * (button_h + 4),
+                button_w,
+                button_h,
+            )
+            active = stance is not None and companion.stance == stance
+            pygame.draw.rect(surf, _BG_SELECTED if active else _BG_SLOT, rect, border_radius=3)
+            pygame.draw.rect(surf, _GLOW_SEL if active else _BORDER, rect, 1, border_radius=3)
+            _blit_center(surf, fSm, label, color if active else _TEXT_NORMAL,
+                         rect.centerx, rect.y + 3)
+            game._party_order_rects[index] = rect
 
     # ── Column 2: Companion sheet ────────────────────────────────────────
     y2 = content_y + 8
