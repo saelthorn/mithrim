@@ -918,6 +918,7 @@ class Game:
                                               # point of night -- everyone can still see this far
                                               # unaided; darkvision is what closes the gap back up
                                               # to OVERWORLD_VISION_RADIUS (see update_fov()).
+    FOG_VISION_RADIUS = 6
 
     def spawn_overworld_monster_groups(self, game_map, biome, dungeon_entrances):
         """
@@ -6148,6 +6149,13 @@ class Game:
         if self.game_state == GameState.OVERWORLD:
             base_radius = max(base_radius, self._overworld_lit_radius())
 
+        vision_radius_cap = None
+        if self.game_state == GameState.OVERWORLD:
+            vision_radius_cap = self.OVERWORLD_VISION_RADIUS
+            if self.weather in ("fog", "blizzard"):
+                vision_radius_cap = min(vision_radius_cap, self.FOG_VISION_RADIUS)
+            base_radius = min(base_radius, vision_radius_cap)
+
         # Darkvision extends sight past the fully-lit radius above, capped
         # at OVERWORLD_VISION_RADIUS outdoors so darkvision reads as "sees
         # as well in the dark as anyone sees by day", not as supernaturally
@@ -6156,7 +6164,7 @@ class Game:
         # a race's full darkvision_radius (5-12, see races.py) always applies.
         player_darkvision_radius = getattr(self.player, 'darkvision_radius', 0)
         if self.game_state == GameState.OVERWORLD:
-            player_darkvision_radius = min(max(player_darkvision_radius, base_radius), self.OVERWORLD_VISION_RADIUS)
+            player_darkvision_radius = min(max(player_darkvision_radius, base_radius), vision_radius_cap)
         else:
             player_darkvision_radius = max(player_darkvision_radius, base_radius)
 
@@ -6192,10 +6200,13 @@ class Game:
         if torch_bonus > 0:
             torch_fov = FOV(self.game_map)          
 
+            torch_radius = base_radius + torch_bonus
+            if vision_radius_cap is not None:
+                torch_radius = min(torch_radius, vision_radius_cap)
             torch_fov.compute_fov(
                 self.player.x,
                 self.player.y,
-                radius=base_radius + torch_bonus,
+                radius=torch_radius,
                 light_source_type='torch'
             )
 
@@ -10851,6 +10862,7 @@ class Game:
                 graphics.draw_tile(self.internal_surface, draw_x, draw_y, tile.char, color_tint=render_color_tint)
                 if visibility_type in ('player', 'torch'):
                     self.weather_system.draw_puddle(self.internal_surface, draw_x, draw_y, x, y, tile)
+                    self.weather_system.draw_snow_cover(self.internal_surface, draw_x, draw_y, x, y, tile)
 
                 # Handle special tiles (e.g., TrapTile, MimicTile - your existing logic)
                 if isinstance(tile, TrapTile):
