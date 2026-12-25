@@ -3,7 +3,15 @@ import random
 from entities.summons import SummonedEntity, _chebyshev_distance
 from entities.monster import Monster, Disposition
 from entities.town_npcs import TownNPC, NPCBehavior, DEFAULT_SCHEDULE, _behavior_for_hour
-from core.pathfinding import astar, FOLLOWER_PATHFINDING_MAX_EXPANSIONS
+from core.pathfinding import (
+    astar,
+    FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+    FOLLOWER_PATH_FAILURE_LIMIT,
+    find_follow_path,
+    is_following_entity_at,
+    reset_follow_failures,
+    update_follow_state,
+)
 from core.floating_text import FloatingText
 from items.items import (
     iron_short_sword, leather_boots, padded_armor, short_bow,
@@ -1721,6 +1729,7 @@ class CombatCompanion(SummonedEntity):
         self._companion_path = None
         self._companion_path_target = None
         self._debug_path = None
+        self._follow_path_uses_followers = False
 
     def _pathfind_toward(self, game_map, game_instance, target_x, target_y, path_key=None):
         """A* fallback for when _step_toward() is blocked, reusing
@@ -1739,27 +1748,78 @@ class CombatCompanion(SummonedEntity):
                     self.x, self.y = next_x, next_y
                     self._companion_path = self._companion_path[1:]
                     self._debug_path = self._companion_path
+                    self._follow_path_uses_followers = False
                     return True
+                if is_following_entity_at(self, next_x, next_y, game_instance):
+                    if getattr(self, "_follow_path_uses_followers", False):
+                        self._debug_path = self._companion_path
+                        return False
+                    self._clear_companion_path()
             self._clear_companion_path()
         elif self._companion_path:
             self._clear_companion_path()
 
-        path = astar(
-            game_map, (self.x, self.y), (target_x, target_y),
-            entities=game_instance.entities, moving_entity=self,
-            max_expansions=FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+        is_follow_route = (
+            isinstance(path_key, tuple)
+            and len(path_key) > 1
+            and path_key[0] in ("owner", "follower")
         )
+        if is_follow_route:
+            if path_key[0] == "owner":
+                target = self.owner
+            else:
+                target = next(
+                    (
+                        entity for entity in game_instance.following_npcs()
+                        if id(entity) == path_key[1]
+                    ),
+                    self.owner,
+                )
+                if target is self:
+                    target = self.owner
+            blocking_entities = [
+                entity for entity in game_instance.entities
+                if not (
+                    entity is not self
+                    and getattr(entity, "follows_player", False)
+                    and getattr(entity, "alive", True)
+                    and not getattr(entity, "dismissed", False)
+                )
+            ]
+            path = find_follow_path(
+                self,
+                target,
+                game_map,
+                game_instance,
+                blocking_entities,
+                lambda x, y: self._is_free(x, y, game_map, game_instance),
+            )
+        else:
+            path = astar(
+                game_map, (self.x, self.y), (target_x, target_y),
+                entities=game_instance.entities, moving_entity=self,
+                max_expansions=FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+            )
         if not path or len(path) < 2:
             self._clear_companion_path()
             return False
         next_x, next_y = path[1]
         if not self._is_free(next_x, next_y, game_map, game_instance):
+            if is_follow_route and is_following_entity_at(
+                self, next_x, next_y, game_instance
+            ):
+                self._companion_path = path
+                self._companion_path_target = route_key
+                self._debug_path = path[1:]
+                self._follow_path_uses_followers = True
+                return False
             self._clear_companion_path()
             return False
         self.x, self.y = next_x, next_y
         self._companion_path = path[1:]
         self._companion_path_target = route_key
         self._debug_path = self._companion_path
+        self._follow_path_uses_followers = False
         return True
 
     def _approach(self, game_map, game_instance, target_x, target_y, path_key=None):
@@ -1797,8 +1857,12 @@ class CombatCompanion(SummonedEntity):
         """No enemies to fight -- catch up to the owner, same shape as
         EscortCompanion.take_turn()'s tail end."""
         target = game_instance.get_follow_target(self)
+        update_follow_state(self, self.owner, target, self.FOLLOW_DISTANCE)
+        if self.follow_state in ("recovering", "rejoining"):
+            target = self.owner
         if _chebyshev_distance(self.x, self.y, target.x, target.y) <= self.FOLLOW_DISTANCE:
             self._clear_companion_path()
+            reset_follow_failures(self, target)
             return
         path_key = (
             ("owner", id(target))
@@ -1808,7 +1872,12 @@ class CombatCompanion(SummonedEntity):
         reached_target = self._approach(
             game_map, game_instance, target.x, target.y, path_key=path_key
         )
-        if not reached_target and target is not self.owner:
+        if reached_target:
+            reset_follow_failures(self, target)
+        elif (
+            target is not self.owner
+            and self._follow_path_failures >= FOLLOWER_PATH_FAILURE_LIMIT
+        ):
             self._follow_target = self.owner
             self._clear_companion_path()
             self._approach(

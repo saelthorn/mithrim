@@ -6,7 +6,12 @@ from core.status_effects import Poisoned, AcidBurned, Burning, Restrained, Frigh
 from core.pathfinding import (
     astar,
     FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+    FOLLOWER_PATH_FAILURE_LIMIT,
+    find_follow_path,
     follow_target_step,
+    is_following_entity_at,
+    reset_follow_failures,
+    update_follow_state,
 )
 from core import game
 from core.floating_text import FloatingText
@@ -50,6 +55,9 @@ class SummonedEntity(NPC):
         self._debug_path = None
         self._owner_path = None
         self._owner_path_target = None
+        self.previous_position = (x, y)
+        self.stuck_turns = 0
+        self.follow_state = "following"
         self.hp = 1 # Summons might have very low HP or be invulnerable
         self.max_hp = 1
         self.attack_power = 0 # Most summons don't attack by default
@@ -216,6 +224,9 @@ class EscortCompanion(SummonedEntity):
 
         self._debug_path = None
         target = game_instance.get_follow_target(self)
+        update_follow_state(self, self.owner, target, self.FOLLOW_DISTANCE)
+        if self.follow_state in ("recovering", "rejoining"):
+            target = self.owner
         target_key = id(target)
         if self._owner_path_target != target_key:
             self._owner_path = None
@@ -226,6 +237,7 @@ class EscortCompanion(SummonedEntity):
         if distance_to_target <= self.FOLLOW_DISTANCE:
             self._owner_path = None
             self._debug_path = None
+            reset_follow_failures(self, target)
             return  # Close enough -- let the party lead
 
         replan = bool(self._owner_path)
@@ -236,7 +248,14 @@ class EscortCompanion(SummonedEntity):
                     self.x, self.y = next_x, next_y
                     self._owner_path = self._owner_path[1:]
                     self._debug_path = self._owner_path
+                    self._follow_path_uses_followers = False
                     return
+                if is_following_entity_at(self, next_x, next_y, game_instance):
+                    if getattr(self, "_follow_path_uses_followers", False):
+                        self._debug_path = self._owner_path
+                        return
+                    self._owner_path = None
+                    self._debug_path = None
             self._owner_path = None
             self._debug_path = None
         elif self._owner_path:
@@ -246,22 +265,30 @@ class EscortCompanion(SummonedEntity):
         if not replan and self._step_toward(game_map, game_instance, target.x, target.y):
             self._owner_path = None
             self._debug_path = None
+            reset_follow_failures(self, target)
             return
 
         reached_target = self._pathfind_toward(
             game_map, game_instance, target.x, target.y
         )
-        if not reached_target and target is not self.owner:
+        if (
+            not reached_target
+            and target is not self.owner
+            and self._follow_path_failures >= FOLLOWER_PATH_FAILURE_LIMIT
+        ):
             self._follow_target = self.owner
             self._owner_path = None
             self._debug_path = None
-            self._owner_path_target = id(self.owner)
+            target = self.owner
+            self._owner_path_target = id(target)
             if not self._step_toward(
-                game_map, game_instance, self.owner.x, self.owner.y
+                game_map, game_instance, target.x, target.y
             ):
                 self._pathfind_toward(
-                    game_map, game_instance, self.owner.x, self.owner.y
+                    game_map, game_instance, target.x, target.y
                 )
+            else:
+                reset_follow_failures(self, target)
 
     def _is_free(self, x, y, game_map, game_instance):
         """
@@ -331,7 +358,7 @@ class EscortCompanion(SummonedEntity):
                 return True
         return False
 
-    def _pathfind_toward(self, game_map, game_instance, target_x, target_y):
+    def _pathfind_toward(self, game_map, game_instance, target_x, target_y, target=None):
         """
         Fallback for when the direct step is blocked -- the same A*
         helper other summons use for navigating around terrain (see
@@ -341,13 +368,24 @@ class EscortCompanion(SummonedEntity):
         blocking_entities = [
             entity for entity in game_instance.entities
             if entity is self.owner
-            or isinstance(entity, EscortCompanion)
-            or getattr(entity, "blocks_movement", False)
+            or (
+                getattr(entity, "blocks_movement", False)
+                and not (
+                    getattr(entity, "follows_player", False)
+                    and getattr(entity, "alive", True)
+                    and not getattr(entity, "dismissed", False)
+                )
+            )
         ]
-        path = astar(
-            game_map, (self.x, self.y), (target_x, target_y),
-            entities=blocking_entities, moving_entity=self,
-            max_expansions=FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+        if target is None:
+            target = game_instance.get_follow_target(self)
+        path = find_follow_path(
+            self,
+            target,
+            game_map,
+            game_instance,
+            blocking_entities,
+            lambda x, y: self._is_free(x, y, game_map, game_instance),
         )
         if not path or len(path) < 2:
             self._owner_path = None
@@ -359,10 +397,15 @@ class EscortCompanion(SummonedEntity):
             self.x, self.y = next_x, next_y
             self._owner_path = path[1:]
             self._debug_path = self._owner_path
+            self._follow_path_uses_followers = False
             return True
         else:
-            self._owner_path = None
-            self._debug_path = path
+            if is_following_entity_at(self, next_x, next_y, game_instance):
+                self._owner_path = path
+                self._debug_path = path[1:]
+            else:
+                self._owner_path = None
+                self._debug_path = path
             return False
 
     def complete_escort(self, game_instance):

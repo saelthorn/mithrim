@@ -4110,16 +4110,20 @@ class Game:
             follower._follow_target = self.player
             return self.player
 
-        current_target = getattr(follower, "_follow_target", None)
-        if current_target is self.player or any(
-            entity is current_target and entity is not follower
-            for entity in followers
-        ):
-            return current_target
-
         follower_distance = _chebyshev_distance(
             follower.x, follower.y, self.player.x, self.player.y
         )
+        current_target = getattr(follower, "_follow_target", None)
+        if current_target is self.player:
+            return current_target
+        if (
+            any(entity is current_target and entity is not follower for entity in followers)
+            and _chebyshev_distance(
+                current_target.x, current_target.y, self.player.x, self.player.y
+            ) < follower_distance
+        ):
+            return current_target
+
         leaders = [
             entity for entity in followers
             if entity is not follower
