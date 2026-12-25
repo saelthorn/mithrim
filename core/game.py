@@ -11060,6 +11060,39 @@ class Game:
                             tile_size=tile_size_override,
                             flip_x=flip_x
                         )
+
+                    hp = getattr(entity, 'hp', None)
+                    max_hp = getattr(entity, 'max_hp', None)
+                    if (
+                        isinstance(hp, (int, float))
+                        and isinstance(max_hp, (int, float))
+                        and max_hp > 0
+                    ):
+                        bar_width = max(1, config.TILE_SIZE // 24)
+                        bar_height = max(4, config.TILE_SIZE * 3 // 4)
+                        bar_x = int(draw_x) + config.TILE_SIZE - bar_width
+                        bar_y = int(draw_y) + (config.TILE_SIZE - bar_height) // 2
+                        bar_rect = pygame.Rect(bar_x, bar_y, bar_width, bar_height)
+                        hp_ratio = max(0.0, min(1.0, hp / max_hp))
+                        fill_height = max(1, int(bar_height * hp_ratio)) if hp_ratio > 0 else 0
+                        bar_color = (
+                            (90, 210, 110) if hp_ratio >= 0.66 else
+                            (235, 195, 70) if hp_ratio >= 0.33 else
+                            (225, 75, 65)
+                        )
+
+                        pygame.draw.rect(self.internal_surface, (30, 30, 40), bar_rect)
+                        if fill_height:
+                            pygame.draw.rect(
+                                self.internal_surface,
+                                bar_color,
+                                (
+                                    bar_x,
+                                    bar_y + bar_height - fill_height,
+                                    bar_width,
+                                    fill_height,
+                                ),
+                            )
     
                     self.add_dirty_rect(draw_x, draw_y, config.TILE_SIZE, config.TILE_SIZE)
         
