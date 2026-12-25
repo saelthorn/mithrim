@@ -388,15 +388,15 @@ def setup_tile_mapping():
         'fm':  (20 * CELL_DIM, 9 * CELL_DIM),  # Fisherman (NPC)
 
 
-        'BRM': (23 * CELL_DIM, 7 * CELL_DIM),   # Broodmother (Monster)
-        'BH':  (24 * CELL_DIM, 7 * CELL_DIM),   # Beholder
-        'DMG': (25 * CELL_DIM, 7 * CELL_DIM),   # Demogorgon
-        'TL':  (23 * CELL_DIM, 8 * CELL_DIM),   # Troll
-        'RDR': (24 * CELL_DIM, 8 * CELL_DIM),   # Dragon (Monster)
-        'MSV': (25 * CELL_DIM, 8 * CELL_DIM),   # Myconid Sovereign
-        'AR':  (23 * CELL_DIM, 9 * CELL_DIM),   # Arasta 
-        'AG':  (24 * CELL_DIM, 9 * CELL_DIM),   # Alpha Grick 
-        'GSP': (25 * CELL_DIM, 9 * CELL_DIM),   # Giant Scorpion
+        'BRM': (24 * CELL_DIM, 7 * CELL_DIM),   # Broodmother (Monster)
+        'BH':  (25 * CELL_DIM, 7 * CELL_DIM),   # Beholder
+        'DMG': (26 * CELL_DIM, 7 * CELL_DIM),   # Demogorgon
+        'TL':  (24 * CELL_DIM, 8 * CELL_DIM),   # Troll
+        'RDR': (25 * CELL_DIM, 8 * CELL_DIM),   # Dragon (Monster)
+        'MSV': (26 * CELL_DIM, 8 * CELL_DIM),   # Myconid Sovereign
+        'AR':  (24 * CELL_DIM, 9 * CELL_DIM),   # Arasta 
+        'AG':  (25 * CELL_DIM, 9 * CELL_DIM),   # Alpha Grick 
+        'GSP': (26 * CELL_DIM, 9 * CELL_DIM),   # Giant Scorpion
 
 
         # Tavern Entities and Misc.

@@ -1,7 +1,10 @@
 import heapq
 from world.water_features import is_water_tile
 
-FOLLOWER_PATHFINDING_MAX_EXPANSIONS = 400
+# Follower searches may span most of a dungeon when the party gets split.
+# Their routes are cached, so a larger budget avoids repeatedly abandoning
+# a valid route after only exploring a small area.
+FOLLOWER_PATHFINDING_MAX_EXPANSIONS = 4000
 
 
 class Node:
@@ -142,7 +145,7 @@ def astar(game_map, start, end, entities=None, moving_entity=None, ignore_destru
 
 
 def follow_target_step(entity, target, owner, game_map, game_instance):
-    target_key = (id(target), target.x, target.y)
+    target_key = id(target)
     if getattr(entity, "_owner_path_target", None) != target_key:
         entity._owner_path = None
         entity._debug_path = None
@@ -212,6 +215,7 @@ def follow_target_step(entity, target, owner, game_map, game_instance):
         entity._owner_path = None
         entity._debug_path = None
         if target is not owner:
+            entity._follow_target = owner
             return follow_target_step(entity, owner, owner, game_map, game_instance)
         return False
 
@@ -220,6 +224,7 @@ def follow_target_step(entity, target, owner, game_map, game_instance):
         entity._owner_path = None
         entity._debug_path = path
         if target is not owner:
+            entity._follow_target = owner
             return follow_target_step(entity, owner, owner, game_map, game_instance)
         return False
 

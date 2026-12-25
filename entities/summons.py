@@ -3,25 +3,22 @@ from entities.base_entity import NPC # Reusing NPC as a base for simplicity
 from entities.monster import Monster
 from entities.dungeon_npcs import DungeonHealer, DungeonMerchant
 from core.status_effects import Poisoned, AcidBurned, Burning, Restrained, Frightened, is_restrained
-from core.pathfinding import astar, FOLLOWER_PATHFINDING_MAX_EXPANSIONS, follow_target_step
+from core.pathfinding import (
+    astar,
+    FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
+    follow_target_step,
+)
 from core import game
 from core.floating_text import FloatingText
 
-# Cap on astar()'s per-call node-expansion budget for every summon's
-# pathfinding below (EscortCompanion's fallback search, and Imp/
-# Celestial/SpiritualWeaponEntity chasing the nearest enemy), matching
-# the cap applied to monster AI in entities/monster.py for the same
-# reason: every one of these calls targets something already within a
-# handful of tiles (an owner to follow, an enemy within an 8-tile
-# detection radius), so a map-spanning search is never actually needed.
-# Every summon sits in turn_order and takes a turn on every single
-# player action -- movement included, not just combat -- in the same
-# synchronous batch pass before a frame renders (see game.py's turn-
-# processing loop). Several summons/companions each left free to search
-# toward astar()'s uncapped default of 4000 is exactly what turns "the
-# player has an Imp, a Celestial, and two escort companions active at
-# once" into a visible stutter/freeze.
-SUMMON_PATHFINDING_MAX_EXPANSIONS = FOLLOWER_PATHFINDING_MAX_EXPANSIONS
+# Cap on astar()'s per-call node-expansion budget for summon combat AI
+# chasing the nearest enemy, matching the cap applied to monster AI in
+# entities/monster.py. Party-follow routes use the separate, larger
+# budget in core/pathfinding.py because followers may be split across
+# most of a dungeon.
+# Summons run every player turn, so their combat searches stay bounded;
+# follower searches use the separate cached-route budget above.
+SUMMON_PATHFINDING_MAX_EXPANSIONS = 400
 
 
 def _chebyshev_distance(ax, ay, bx, by):
@@ -211,7 +208,7 @@ class EscortCompanion(SummonedEntity):
         of turns, since overworld terrain is mostly open), and only fall
         back to a full astar() search -- still available, so a companion never gets
         stuck behind an obstacle the way a pure greedy walker would --
-        on         the turns where that direct step is actually blocked. If the
+        on the turns where that direct step is actually blocked. If the
         selected party member cannot be reached, fall back to the player.
         """
         if not self.alive:
@@ -219,7 +216,7 @@ class EscortCompanion(SummonedEntity):
 
         self._debug_path = None
         target = game_instance.get_follow_target(self)
-        target_key = (id(target), target.x, target.y)
+        target_key = id(target)
         if self._owner_path_target != target_key:
             self._owner_path = None
             self._debug_path = None
@@ -255,11 +252,10 @@ class EscortCompanion(SummonedEntity):
             game_map, game_instance, target.x, target.y
         )
         if not reached_target and target is not self.owner:
+            self._follow_target = self.owner
             self._owner_path = None
             self._debug_path = None
-            self._owner_path_target = (
-                id(self.owner), self.owner.x, self.owner.y
-            )
+            self._owner_path_target = id(self.owner)
             if not self._step_toward(
                 game_map, game_instance, self.owner.x, self.owner.y
             ):
@@ -351,7 +347,7 @@ class EscortCompanion(SummonedEntity):
         path = astar(
             game_map, (self.x, self.y), (target_x, target_y),
             entities=blocking_entities, moving_entity=self,
-            max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
+            max_expansions=FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
         )
         if not path or len(path) < 2:
             self._owner_path = None

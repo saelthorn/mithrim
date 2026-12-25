@@ -1,9 +1,9 @@
 import random
 
-from entities.summons import SummonedEntity, _chebyshev_distance, SUMMON_PATHFINDING_MAX_EXPANSIONS
+from entities.summons import SummonedEntity, _chebyshev_distance
 from entities.monster import Monster, Disposition
 from entities.town_npcs import TownNPC, NPCBehavior, DEFAULT_SCHEDULE, _behavior_for_hour
-from core.pathfinding import astar
+from core.pathfinding import astar, FOLLOWER_PATHFINDING_MAX_EXPANSIONS
 from core.floating_text import FloatingText
 from items.items import (
     iron_short_sword, leather_boots, padded_armor, short_bow,
@@ -1725,9 +1725,7 @@ class CombatCompanion(SummonedEntity):
     def _pathfind_toward(self, game_map, game_instance, target_x, target_y, path_key=None):
         """A* fallback for when _step_toward() is blocked, reusing
         pathfinding.py's own entity-awareness (entities=/moving_entity=)
-        rather than re-deriving blocked tiles by hand. Capped at
-        SUMMON_PATHFINDING_MAX_EXPANSIONS like every other summon's
-        search (see that constant's docstring in summons.py). Continues
+        rather than re-deriving blocked tiles by hand. Continues
         a valid cached route rather than recalculating the shortest path
         after every step."""
         if is_restrained(self):
@@ -1749,7 +1747,7 @@ class CombatCompanion(SummonedEntity):
         path = astar(
             game_map, (self.x, self.y), (target_x, target_y),
             entities=game_instance.entities, moving_entity=self,
-            max_expansions=SUMMON_PATHFINDING_MAX_EXPANSIONS,
+            max_expansions=FOLLOWER_PATHFINDING_MAX_EXPANSIONS,
         )
         if not path or len(path) < 2:
             self._clear_companion_path()
@@ -1803,21 +1801,22 @@ class CombatCompanion(SummonedEntity):
             self._clear_companion_path()
             return
         path_key = (
-            ("owner", target.x, target.y)
+            ("owner", id(target))
             if target is self.owner
-            else ("follower", id(target), target.x, target.y)
+            else ("follower", id(target))
         )
         reached_target = self._approach(
             game_map, game_instance, target.x, target.y, path_key=path_key
         )
         if not reached_target and target is not self.owner:
+            self._follow_target = self.owner
             self._clear_companion_path()
             self._approach(
                 game_map,
                 game_instance,
                 self.owner.x,
                 self.owner.y,
-                path_key=("owner", self.owner.x, self.owner.y),
+                path_key=("owner", id(self.owner)),
             )
 
     # -- turn AI: attacks -------------------------------------------------
