@@ -394,8 +394,8 @@ def setup_tile_mapping():
         'TL':  (24 * CELL_DIM, 8 * CELL_DIM),   # Troll
         'RDR': (25 * CELL_DIM, 8 * CELL_DIM),   # Dragon (Monster)
         'MSV': (26 * CELL_DIM, 8 * CELL_DIM),   # Myconid Sovereign
-        'AR':  (24 * CELL_DIM, 9 * CELL_DIM),   # Arasta 
-        'AG':  (25 * CELL_DIM, 9 * CELL_DIM),   # Alpha Grick 
+        'AG':  (24 * CELL_DIM, 9 * CELL_DIM),   # Alpha Grick 
+        'AR':  (25 * CELL_DIM, 9 * CELL_DIM),   # Arasta 
         'GSP': (26 * CELL_DIM, 9 * CELL_DIM),   # Giant Scorpion
 
 

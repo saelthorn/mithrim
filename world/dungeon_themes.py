@@ -7,9 +7,9 @@ from entities.monster import (
     Cultist, CultAcolyte, CultFanatic, Imp, GiantRat, GiantSpider,
     Skeleton, SkeletonArcher, Ghoul, Wraith,
     Goblin, GoblinArcher, Hobgoblin, GoblinBoss, Wolf, Mummy,
-    Spiderling, GiantScorpion, Orc, OrcShaman, Troll, Owlbear,
+    Spiderling, GiantScorpion, Orc, OrcWarrior, OrcShaman, Troll, Owlbear,
     Lizardfolk, LizardfolkArcher, LizardfolkShaman, Crocodile,
-    Bandit, BanditArcher, Thug,
+    Bandit, BanditArcher, Thug, 
 )
 
 
@@ -283,9 +283,9 @@ ORC_STRONGHOLD_THEME = register_theme(DungeonTheme(
     floor_range=(3, 3),
     exterior_structure="orc_stronghold",
     monster_tiers={
-        1: [Orc, Wolf, Goblin, GoblinArcher],
-        2: [Orc, OrcShaman, Wolf, Owlbear, GoblinArcher],
-        3: [Orc, OrcShaman, Troll, Owlbear, Wolf],
+        1: [Orc, OrcWarrior, Wolf, Goblin, GoblinArcher],
+        2: [Orc, OrcShaman, OrcWarrior, Wolf, Owlbear, GoblinArcher],
+        3: [Orc, OrcShaman, OrcWarrior, Troll, Owlbear, Wolf],
     },
     boss_pools={
         1: ["OrcWarlord"],
@@ -293,8 +293,9 @@ ORC_STRONGHOLD_THEME = register_theme(DungeonTheme(
         3: ["OrcWarlord"],
     },
     monster_groups={
-        "Orc": ["Orc", "Orc", "OrcShaman", "Wolf"],
-        "OrcShaman": ["OrcShaman", "Orc", "Orc"],
+        "Orc": ["Orc", "Orc", "OrcWarrior", "OrcShaman", "Wolf"],
+        "OrcWarrior": ["OrcWarrior", "Orc", "OrcShaman"],
+        "OrcShaman": ["OrcShaman", "OrcWarrior", "Orc", "Orc"],
         "Wolf": ["Wolf", "Wolf", "Orc"],
     },
     floor_profiles={
@@ -378,7 +379,7 @@ BANDIT_FORT_THEME = register_theme(DungeonTheme(
     floor_range=(2, 3),
     exterior_structure="bandit_fort",
     monster_tiers={
-        1: [Bandit, BanditArcher, GiantRat],
+        1: [Bandit, BanditArcher, Thug, GiantRat],
         2: [Bandit, BanditArcher, Thug, Wolf],
         3: [Bandit, BanditArcher, Thug, Wolf],
     },

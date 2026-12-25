@@ -998,7 +998,7 @@ class Game:
     # "choices" in Bandit_Ambush.json and _normalize_world_encounter_
     # choices()) before finding out what's actually going on.
     WORLD_ENCOUNTER_CHANCE = 0.02           # Rolled once per step taken in the overworld
-    WORLD_ENCOUNTER_COOLDOWN_STEPS = 60     # Minimum steps before another can trigger
+    WORLD_ENCOUNTER_COOLDOWN_STEPS = 40     # Minimum steps before another can trigger
 
     # A scenario can't be rolled again until this many *other* encounters
     # have played -- e.g. with the default of 5, Broken_Wagon.json won't
@@ -1012,7 +1012,7 @@ class Game:
     # _roll_world_encounter_scenario()), so the run length varies --
     # 1 to 5 quiet encounters, then a fight, then a new 1-to-5 stretch --
     # rather than settling into a fixed, predictable rhythm.
-    WORLD_ENCOUNTER_NON_COMBAT_STREAK_RANGE = (1, 3)
+    WORLD_ENCOUNTER_NON_COMBAT_STREAK_RANGE = (1, 2)
     WORLD_ENCOUNTER_STRUCTURE_TILES = {"Witch Hut", "Watchtower", "Shrine", "Cabin", "Tavern", "Shop", "House"}
     WORLD_ENCOUNTER_MIN_ENTITY_DISTANCE = 12  # Skip the roll if another live entity is already this close
 
@@ -1028,7 +1028,7 @@ class Game:
     # shares one interval instead of spamming a line per goblin, while a
     # Wolf spotted in that same batch of turns still gets its own line
     # right away instead of being silently swallowed by the goblins' cooldown.
-    MONSTER_AMBIENT_COOLDOWN_TURNS = 8
+    MONSTER_AMBIENT_COOLDOWN_TURNS = 12
 
     # Default player-level band for a scenario that declares neither
     # "min_level" nor "max_level" -- wide open, so every encounter authored
@@ -11070,8 +11070,9 @@ class Game:
                     ):
                         bar_width = max(1, config.TILE_SIZE // 24)
                         bar_height = max(4, config.TILE_SIZE * 3 // 4)
-                        bar_x = int(draw_x) + config.TILE_SIZE - bar_width
-                        bar_y = int(draw_y) + (config.TILE_SIZE - bar_height) // 2
+                        graphic_size = tile_size_override or config.TILE_SIZE
+                        bar_x = int(draw_x) + graphic_size - bar_width
+                        bar_y = int(draw_y) + (graphic_size - bar_height) // 2
                         bar_rect = pygame.Rect(bar_x, bar_y, bar_width, bar_height)
                         hp_ratio = max(0.0, min(1.0, hp / max_hp))
                         fill_height = max(1, int(bar_height * hp_ratio)) if hp_ratio > 0 else 0

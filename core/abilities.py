@@ -3119,21 +3119,26 @@ class WeaponTechnique(Ability):
         if not self.check_ready(user, game_instance):
             return False
 
-        targets = [
-            entity for entity in game_instance.entities
-            if self.is_enemy(game_instance, entity)
-            and max(abs(entity.x - user.x), abs(entity.y - user.y)) <= 1
-        ]
+        targets = []
+        for entity in game_instance.entities:
+            if not self.is_enemy(game_instance, entity) or not user.is_adjacent_to(entity):
+                continue
+
+            footprint_size = max(1, getattr(entity, "footprint_size", 1))
+            target_x = min(max(user.x, entity.x), entity.x + footprint_size - 1)
+            target_y = min(max(user.y, entity.y), entity.y + footprint_size - 1)
+            targets.append((entity, target_x, target_y))
+
         if not targets:
             game_instance.message_log.add_message(f"No adjacent enemy for {self.name}.", (255, 150, 0))
             return False
 
-        targets.sort(key=lambda entity: entity.disposition != Disposition.AGGRESSIVE)
+        targets.sort(key=lambda target: target[0].disposition != Disposition.AGGRESSIVE)
         game_instance.game_state = GameState.TARGETING
         game_instance.ability_in_use = self
         game_instance.targeting_ability_range = self.range
-        game_instance.targeting_cursor_x = targets[0].x
-        game_instance.targeting_cursor_y = targets[0].y
+        game_instance.targeting_cursor_x = targets[0][1]
+        game_instance.targeting_cursor_y = targets[0][2]
         return True
 
     def execute_on_target(self, user, game_instance, target_x, target_y):
