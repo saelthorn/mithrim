@@ -59,10 +59,14 @@ class DebugMenu:
             self.selected = 0
             self.path = []
             self._refresh()
-        elif key == pygame.K_BACKSPACE and self.path:
-            folder = self.path.pop()
-            self._refresh()
-            self.selected = [label for label, _ in self.entries].index(f"{folder} >")
+        elif key == pygame.K_BACKSPACE:
+            if self.path:
+                folder = self.path.pop()
+                self._refresh()
+                self.selected = [label for label, _ in self.entries].index(f"{folder} >")
+            else:
+                self.is_open = False
+                self.selected = 0
         elif key in (pygame.K_UP, pygame.K_DOWN, pygame.K_w, pygame.K_s):
             self.selected = (self.selected + (1 if key == pygame.K_DOWN or key == pygame.K_s else -1)) % len(self.entries)
         elif key == pygame.K_PAGEUP:
@@ -443,4 +447,4 @@ class DebugMenu:
             text(self.entries[index][0], panel.x + 16, y)
             y += line
 
-        text("Enter: select  Backspace: back  Esc: close", panel.x + 16, panel.bottom - line, (130, 130, 140))
+        text("Enter: select  Backspace: back/close  Esc: close", panel.x + 16, panel.bottom - line, (130, 130, 140))

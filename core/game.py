@@ -6781,6 +6781,93 @@ class Game:
     
     
 
+    def _cancel_trade(self):
+        self.message_log.add_message("Trade cancelled.", (255, 0, 0))
+        self.game_state = self._previous_game_state
+        self.message_log.clear_last_input()
+        self.message_log.show_input_area = False
+
+    def _handle_menu_backspace(self):
+        state = self.game_state
+
+        if state == GameState.TRADE:
+            if self.message_log.show_input_area and self.message_log.current_input:
+                self.message_log.current_input = self.message_log.current_input[:-1]
+            else:
+                self._cancel_trade()
+            return True
+        if state == GameState.INVENTORY:
+            self.selected_inventory_item = None
+            self.game_state = self._previous_game_state
+            return True
+        if state == GameState.INVENTORY_MENU:
+            self.handle_inventory_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.CHARACTER_MENU:
+            self.game_state = self._previous_game_state
+            return True
+        if state == GameState.TARGETING:
+            if self.interaction_targeting_active:
+                self.handle_interaction_targeting_input(pygame.K_ESCAPE)
+            else:
+                self.handle_targeting_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.WORLD_MAP_VIEW:
+            self.game_state = self._previous_game_state
+            self.message_log.add_message("Closing World Map.", (100, 200, 255))
+            return True
+        if state == GameState.CHEST_MENU:
+            self.message_log.add_message("You step back from the chest.", (150, 150, 150))
+            self.game_state = self._previous_game_state
+            self._chest_menu_target = None
+            return True
+        if state == GameState.DEATH_SAVE_MENU:
+            return True
+        if state == GameState.WORLD_ENCOUNTER_DISCOVERY:
+            self._continue_past_world_encounter_discovery()
+            return True
+        if state == GameState.MONSTER_AMBIENT_MENU:
+            self._continue_past_monster_ambient()
+            return True
+        if state == GameState.READING_BOOK:
+            self._close_book()
+            return True
+        if state == GameState.WORLD_ENCOUNTER_MENU:
+            stage = self._current_world_encounter_stage()
+            choice = self._world_encounter_choice_for_key(pygame.K_ESCAPE, stage["choices"])
+            if choice is not None:
+                self._resolve_world_encounter_choice(choice)
+            return True
+        if state == GameState.WORLD_ENCOUNTER_AFTERMATH_MENU:
+            choice = self._world_encounter_choice_for_key(
+                pygame.K_ESCAPE, self._world_encounter_aftermath["choices"]
+            )
+            if choice is not None:
+                self._resolve_world_encounter_aftermath_choice(choice)
+            return True
+        if state == GameState.SHOP_MENU:
+            self.handle_shop_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.INNKEEPER_MENU:
+            self.handle_innkeeper_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.PARTY_MENU:
+            self.handle_party_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.COMPANION_MENU:
+            self.handle_companion_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.RECRUIT_MENU:
+            self.handle_recruit_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.DUNGEON_NPC_MENU:
+            self.handle_dungeon_npc_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.REST_MENU:
+            self.handle_rest_menu_input(pygame.K_ESCAPE)
+            return True
+        return False
+
     def handle_events(self):
         in_world_map = self.game_state == GameState.WORLD_MAP_VIEW
         if in_world_map and self._saved_key_repeat is None:
@@ -6827,6 +6914,13 @@ class Game:
 
             if self.debug_menu.handle_event(event):
                 continue
+
+            if (
+                event.type == pygame.KEYDOWN
+                and event.key == pygame.K_BACKSPACE
+                and self._handle_menu_backspace()
+            ):
+                return True
 
             if (
                 event.type == pygame.KEYDOWN
@@ -6920,10 +7014,7 @@ class Game:
                             self.message_log.clear_last_input()  # Clear the input after processing
                             self.message_log.show_input_area = False  # Hide input area after submission
                         elif event.key == pygame.K_ESCAPE:  # Cancel trade
-                            self.message_log.add_message("Trade cancelled.", (255, 0, 0))
-                            self.game_state = self._previous_game_state  # Return to previous state
-                        elif event.key == pygame.K_BACKSPACE:  # Handle backspace
-                            self.message_log.current_input = self.message_log.current_input[:-1]  # Remove the last character
+                            self._cancel_trade()
                         else:
                             # Capture the input character
                             if event.unicode:  # Check if the event has a unicode character
