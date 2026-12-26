@@ -306,7 +306,7 @@ from world.world_map import ChunkBiome
 
 
 from core.fov import FOV
-from core.ui_sidebar import draw_sidebar
+from core.ui_sidebar import draw_sidebar, handle_attack_style_click
 from core.debug_menu import DebugMenu
 from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
 from world.map import GameMap
@@ -4391,6 +4391,7 @@ class Game:
  
         self.player.max_hp      = self.player._calculate_max_hp()
         self.player.hp          = self.player.max_hp
+        self.player.ensure_attack_style()
         self.player.armor_class = self.player._calculate_ac()
         self.player.spell_bonus = (
             self.player.get_spell_modifier() + self.player.proficiency_bonus
@@ -6868,6 +6869,14 @@ class Game:
                         self.change_zoom(-config.ZOOM_STEP)
                         return True
 
+                if (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    and event.button == 1
+                    and self.game_state in (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
+                    and handle_attack_style_click(self, pos)
+                ):
+                    return True
+
                 # Inventory mouse handling
                 if (event.type == pygame.MOUSEBUTTONDOWN
                         and self.game_state == GameState.INVENTORY):
@@ -7105,6 +7114,21 @@ class Game:
                                 f"Interaction mode: {InteractionMode.LABELS[new_mode]}", (180, 220, 255)
                             )
                             return True  # Consume event, doesn't cost a turn
+
+                    if (
+                        event.key == pygame.K_v
+                        and self.game_state in (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
+                    ):
+                        attack_style = self.player.cycle_attack_style()
+                        if attack_style:
+                            self.message_log.add_message(
+                                f"Attack style: {attack_style}.", (180, 220, 255)
+                            )
+                        else:
+                            self.message_log.add_message(
+                                "You have no equipped weapon with attack styles.", (255, 150, 0)
+                            )
+                        return True
 
                     # --- Always accessible menus ---
                     if event.key == pygame.K_c:
@@ -8922,6 +8946,12 @@ class Game:
         if not target.alive:
             return False
         weapon = weapon or self.player.equipped_weapon
+        attack_styles = getattr(weapon, "attack_styles", ())
+        attack_style = (
+            self.player.attack_style
+            if weapon is self.player.equipped_weapon
+            else (attack_styles[0] if attack_styles else None)
+        )
         
         # Check if ANY tile of the target is in the player's FOV (supports multi-tile entities)
         visible_ok = False
@@ -9185,6 +9215,31 @@ class Game:
 
 
             damage_total = max(1, damage_dice_rolls_sum + damage_modifier)
+
+            style_defenses = getattr(target, "attack_style_defenses", {})
+            effectiveness = (
+                style_defenses.get(attack_style.lower(), "normal")
+                if attack_style and attack_style.lower() != "defensive"
+                else "normal"
+            )
+            unmodified_damage = damage_total
+            if effectiveness == "reduced":
+                damage_total = max(1, damage_total // 2)
+                damage_message_dice_part += (
+                    f" * 0.5 (Ineffective style)"
+                )
+            elif effectiveness == "effective":
+                style_bonus_damage = random.randint(1, 4)
+                damage_total += style_bonus_damage
+                damage_message_dice_part += (
+                    f" + 1d4 [{style_bonus_damage}] (Effective style)"
+                )
+            if effectiveness != "normal":
+                self.message_log.add_message(
+                    f"{attack_style} is {effectiveness} against {target.name}'s defenses "
+                    f"({unmodified_damage} -> {damage_total}).",
+                    (255, 200, 100) if effectiveness == "effective" else (180, 180, 200)
+                )
     
             self.message_log.add_message(
                 f"You roll {damage_message_dice_part} + [{damage_modifier}] (Attack Power) = {damage_total} damage!",

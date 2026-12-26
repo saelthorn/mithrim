@@ -159,6 +159,7 @@ def _item_stats(item):
     rows = []
     if isinstance(item, Weapon):
         rows += [("Damage", item.damage_dice),
+                 ("Styles", ", ".join(item.attack_styles)),
                  ("Dmg Mod", f"+{item.damage_modifier}"),
                  ("Atk Bonus", f"+{item.attack_bonus}"),
                  ("Spell Bonus", f"+{item.spell_bonus}"),
@@ -183,6 +184,7 @@ def _item_stats(item):
             rows.append(("Defense", f"+{item.ac_bonus}"))
         if item.damage_dice:
             rows += [("Damage", item.damage_dice),
+                     ("Styles", ", ".join(item.attack_styles) or "—"),
                      ("Dmg Mod", f"+{item.damage_modifier}"),
                      ("Atk Bonus", f"+{item.attack_bonus}"),
                      ("Spell Bonus", f"+{item.spell_bonus}")]

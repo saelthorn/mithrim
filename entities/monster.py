@@ -221,6 +221,7 @@ class Monster:
         self.max_hp = 10
         self.attack_bonus = 2  # Base attack bonus, will be overridden in subclasses
         self.armor_class = 11  # Base AC, will be overridden in subclasses
+        self.attack_style_defenses = {}
         self.base_xp = 10  # Base XP, will be overridden in subclasses
         self.monster_die_type = 4  # Base die type for damage rolls, will be overridden in subclasses
         self.num_damage_dice = 1  # Number of damage dice to roll, will be overridden in subclasses
@@ -2342,6 +2343,7 @@ class Ooze(Monster):
         self.max_hp = 22
         self.attack_bonus = 2
         self.armor_class = 8
+        self.attack_style_defenses = {"slash": "reduced", "stab": "reduced", "smash": "effective"}
         self.base_xp = 100
         self.monster_die_type = 6
         self.num_damage_dice = 2
@@ -2456,6 +2458,7 @@ class Hobgoblin(Monster):
         self.max_hp = 11
         self.attack_bonus = 3
         self.armor_class = 16
+        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.kill_reputation = {"goblins": -1}
         self.base_xp = 100
         self.monster_die_type = 8
@@ -2490,6 +2493,7 @@ class Hobgoblin(Monster):
         self.max_hp = 11
         self.attack_bonus = 3
         self.armor_class = 16
+        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.kill_reputation = {"goblins": -1}
         self.base_xp = 100
         self.monster_die_type = 8
@@ -2615,6 +2619,7 @@ class Skeleton(Monster):
         self.max_hp = 13
         self.attack_bonus = 2
         self.armor_class = 13
+        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.base_xp = 50
         self.monster_die_type = 6
         self.damage_modifier = 2
@@ -2642,6 +2647,7 @@ class SkeletonArcher(Monster):
         self.max_hp = 13
         self.attack_bonus = 2
         self.armor_class = 13
+        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.base_xp = 50
         self.monster_die_type = 4
         self.damage_modifier = 2
@@ -2889,6 +2895,7 @@ class GiantSpider(Monster):
         self.max_hp = 26
         self.attack_bonus = 3
         self.armor_class = 14
+        self.attack_style_defenses = {"stab": "effective"}
         self.base_xp = 200
         self.monster_die_type = 8
         self.damage_modifier = 3
@@ -2958,6 +2965,7 @@ class LargeOoze(Monster):
         self.max_hp = 85
         self.attack_bonus = 4
         self.armor_class = 7
+        self.attack_style_defenses = {"slash": "reduced", "stab": "reduced", "smash": "effective"}
         self.base_xp = 1800
         self.monster_die_type = 8
         self.damage_modifier = 6
@@ -3094,6 +3102,11 @@ class Demogorgon(Monster):
 class AlphaGrick(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'AG', 'Alpha Grick', (169, 169, 169))
+        self.ambient_messages = [
+            "{name} hisses and flexes its tentacles...",
+            "{name} slithers across the floor, leaving a trail of slime...",
+        ]
+
         self.hp = 153
         self.max_hp = 153
         self.attack_bonus = 7
@@ -3105,8 +3118,10 @@ class AlphaGrick(Monster):
         self.num_damage_dice = 2
         self.is_intelligent = False
 
+        self.footprint_size = 2
+
         # A powerful tentacle strike shoves whatever it hits backward.
-        self.monster_abilities = [Knockback(distance=2, cooldown=2)]
+        self.monster_abilities = [Knockback(distance=2, cooldown=8)]
 
         self.loot_table = [
             (meat, 0.25)

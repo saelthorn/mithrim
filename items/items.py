@@ -143,6 +143,27 @@ class Food(Item):
 
 
 
+_ATTACK_STYLES_BY_CATEGORY = {
+    "longsword": ("Slash", "Stab", "Defensive", "Smash"),
+    "shortsword": ("Slash", "Stab"),
+    "greatsword": ("Slash", "Stab"),
+    "battleaxe": ("Slash", "Smash"),
+    "axe": ("Slash", "Smash"),
+    "warhammer": ("Smash",),
+    "hammer": ("Smash",),
+    "mace": ("Smash",),
+    "flail": ("Smash",),
+    "spear": ("Stab", "Defensive"),
+    "polearm": ("Stab", "Defensive"),
+    "dagger": ("Slash", "Stab"),
+    "rapier": ("Slash", "Stab"),
+    "quarterstaff": ("Smash", "Defensive"),
+    "shortbow": ("Stab",),
+    "crossbow": ("Stab",),
+    "bow": ("Stab",),
+}
+
+
 class Weapon(Item):
     """An item that can be equipped for combat."""
     def __init__(self, name, char, color, description, damage_dice, damage_modifier, price, attack_bonus=0, spell_bonus=0, is_two_handed=False, category=None):
@@ -153,6 +174,9 @@ class Weapon(Item):
         self.spell_bonus = spell_bonus
         self.is_two_handed = is_two_handed
         self.category = category
+        self.attack_styles = _ATTACK_STYLES_BY_CATEGORY.get(
+            (category or "").lower(), ("Slash",)
+        )
 
 
 class Armor(Item):
@@ -175,6 +199,9 @@ class OffHand(Item):
         self.category = category
         self.is_two_handed = is_two_handed
         self.remaining_duration = remaining_duration # For items like torch that have limited duration when equipped
+        self.attack_styles = _ATTACK_STYLES_BY_CATEGORY.get(
+            (category or "").lower(), ()
+        ) if damage_dice else ()
 
     def use(self, user, game_instance):
         """Define how the item is used, if applicable."""

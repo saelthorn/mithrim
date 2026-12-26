@@ -200,6 +200,7 @@ class Player: # This is our base class for playable characters
         self.attack_bonus = 0  
 
         self.armor_class = 0  
+        self.attack_style = None
         
         self.inventory = Inventory(capacity=30)
         self.inventory.owner = self # Ensure inventory owner is set
@@ -542,11 +543,40 @@ class Player: # This is our base class for playable characters
         if self.equipped_focus:
             self.spell_bonus += self.equipped_focus.spell_bonus
 
+        self.ensure_attack_style()
+
         print(f"Updated Attack Power: {self.attack_power}")  # Debugging output
         print(f"Updated Attack Bonus: {self.attack_bonus}")  # Debugging output
         print(f"Updated Spell Bonus: {self.spell_bonus}")  # Debugging output
 
         self.update_weapon_techniques()
+
+    def cycle_attack_style(self):
+        """Select the next style supported by the equipped weapon."""
+        styles = getattr(self.equipped_weapon, "attack_styles", ())
+        if not styles:
+            return None
+
+        try:
+            current_index = styles.index(self.attack_style)
+        except ValueError:
+            current_index = -1
+        self.set_attack_style(styles[(current_index + 1) % len(styles)])
+        return self.attack_style
+
+    def set_attack_style(self, style):
+        styles = getattr(self.equipped_weapon, "attack_styles", ())
+        if style not in styles:
+            return False
+        self.attack_style = style
+        self.armor_class = self._calculate_ac()
+        return True
+
+    def ensure_attack_style(self):
+        styles = getattr(self.equipped_weapon, "attack_styles", ())
+        if self.attack_style not in styles:
+            self.attack_style = styles[0] if styles else None
+        self.armor_class = self._calculate_ac()
 
 
     def get_saving_throw_bonus(self, ability_name):
@@ -601,6 +631,8 @@ class Player: # This is our base class for playable characters
     def _calculate_ac(self):
         """Calculate the player's armor class based on all equipped items."""
         base_ac = 10 + self.get_ability_modifier(self.dexterity)
+        if self.attack_style == "Defensive":
+            base_ac += 2
 
         if self.equipped_armor:
             base_ac += self.equipped_armor.ac_bonus

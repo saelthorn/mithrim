@@ -27,6 +27,8 @@ _HUNGER_FULL = (156, 118, 52)    # Warm bronze
 _HUNGER_OK = (132, 102, 46)      # Faded ochre
 _HUNGER_LOW = (170, 116, 42)     # Burnt amber
 
+_ALL_ATTACK_STYLES = ("Slash", "Stab", "Smash", "Defensive")
+
 # ── Tiny helpers ────────────────────────────────────────────────────────────
 
 def _font(size: int, bold: bool = False) -> pygame.font.Font:
@@ -300,7 +302,41 @@ def draw_sidebar(game) -> None:
     y += slot_h + 12
 
     # ════════════════════════════════════════════════════════════════════
-    # 4.  ABILITIES
+    # 4.  ATTACK STYLE
+    # ════════════════════════════════════════════════════════════════════
+    game._attack_style_button_rects = {}
+    available_styles = getattr(player.equipped_weapon, "attack_styles", ())
+    y = _section_header(screen, fH, "ATTACK STYLE", x0, y, W)
+    button_gap = 4
+    button_h = 30
+    button_width = (W - button_gap) // 2
+    for index, style in enumerate(_ALL_ATTACK_STYLES):
+        row = index // 2
+        column = index % 2
+        rect = pygame.Rect(
+            x0 + column * (button_width + button_gap),
+            y + row * (button_h + button_gap),
+            button_width,
+            button_h,
+        )
+        available = style in available_styles
+        selected = available and style == player.attack_style
+        if selected:
+            background, border, text_color = _ACCENT, _TEXT_BRIGHT, _TEXT_BRIGHT
+        elif available:
+            background, border, text_color = _BG_SECTION, _ACCENT, _TEXT_NORMAL
+        else:
+            background, border, text_color = _BG, _BORDER, _TEXT_DIM
+        pygame.draw.rect(screen, background, rect, border_radius=4)
+        pygame.draw.rect(screen, border, rect, 1, border_radius=4)
+        label = fKy.render(style, True, text_color)
+        screen.blit(label, label.get_rect(center=rect.center))
+        if available:
+            game._attack_style_button_rects[style] = rect
+    y += 2 * button_h + button_gap + 12
+
+    # ════════════════════════════════════════════════════════════════════
+    # 5.  ABILITIES
     # ════════════════════════════════════════════════════════════════════
     y = _section_header(screen, fH, "ABILITIES", x0, y, W)
 
@@ -314,7 +350,7 @@ def draw_sidebar(game) -> None:
     y += 8
 
     # ════════════════════════════════════════════════════════════════════
-    # 5.  EFFECTS
+    # 6.  EFFECTS
     # ════════════════════════════════════════════════════════════════════
     y = _section_header(screen, fH, "EFFECTS", x0, y, W)
 
@@ -336,36 +372,6 @@ def draw_sidebar(game) -> None:
             tag_x = _effect_tag(screen, fSm, tag_x, y, label, turns)
         y += row_h + 10
 
-    # ════════════════════════════════════════════════════════════════════
-    # 6.  STATUS  (location / turn / interaction mode)
-    # ════════════════════════════════════════════════════════════════════
-    y = _section_header(screen, fH, "STATUS", x0, y, W)
-
-    if game.game_state == "tavern":
-        _txt(screen, fSm, "The Prancing Pony", _CYAN, x0, y)
-        y += fSm.get_linesize() + 3
-    else:
-        if game.game_state == "overworld":
-            location_label = _overworld_location_label(game)
-        else:
-            location_label = f"Depth  B{game.current_level}F"
-        _txt(screen, fSm, location_label, _CYAN, x0, y)
-        y += fSm.get_linesize() + 3
-        # current_ent = game.get_current_entity()
-        # if current_ent:
-        #     turn_color = _GRN_HI if current_ent == player else _RED_LO
-        #     turn_label = "Your turn" if current_ent == player else f"{current_ent.name}'s turn"
-        #     _txt(screen, fSm, turn_label, turn_color, x0, y)
-        #     y += fSm.get_linesize() + 3
-
-    # Interaction mode (F1-F4, see game.py's InteractionMode) -- shown in
-    # every state that has one, tavern included, since F2/F3/F4 all work there too.
-    mode_label, mode_color = _INTERACTION_MODE_STYLE.get(
-        getattr(game, "interaction_mode", "dialogue"), _INTERACTION_MODE_STYLE["dialogue"]
-    )
-    _txt(screen, fSm, f"Interact  {mode_label}", mode_color, x0, y)
-    y += fSm.get_linesize() + 3
-
     y += 10
 
     # ════════════════════════════════════════════════════════════════════
@@ -380,6 +386,17 @@ def draw_sidebar(game) -> None:
         if bottom_y < y:
             break
         screen.blit(cs, (x0, bottom_y))
+
+
+def handle_attack_style_click(game, position) -> bool:
+    for style, rect in getattr(game, "_attack_style_button_rects", {}).items():
+        if rect.collidepoint(position):
+            if game.player.set_attack_style(style):
+                game.message_log.add_message(
+                    f"Attack style: {style}.", (180, 220, 255)
+                )
+            return True
+    return False
 
 
 # ── Helpers used by draw_sidebar ────────────────────────────────────────────
