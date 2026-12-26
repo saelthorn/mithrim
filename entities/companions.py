@@ -103,6 +103,9 @@ COMPANION_AMBIENT_CHANCE = 0.02
 #: single turn topping off chip damage instead of ever swinging a mace.
 CLERIC_HEAL_COOLDOWN_TURNS = 16 # Same cooldown as HealingWord ability
 
+# Turns between a Cleric companion's dedicated Revive ability uses.
+CLERIC_REVIVE_COOLDOWN_TURNS = 60
+
 
 # ---------------------------------------------------------------------------
 # CompanionPersonality
@@ -978,7 +981,7 @@ class CombatCompanion(SummonedEntity):
         # Downed state -- a hit that would kill this companion drops
         # them to 0 HP and unconscious instead (see take_damage()),
         # mirroring Player.is_dying, so the party has a chance to
-        # revive them (a Cleric's cast_heal(), or their own death
+        # revive them (a Cleric's cast_revive(), or their own death
         # saves in _take_downed_turn()) before they're lost for good.
         self.is_downed = False
         self.stabilized = False
@@ -989,6 +992,7 @@ class CombatCompanion(SummonedEntity):
         # set to HEAL_COOLDOWN_TURNS whenever a heal lands, ticked down in
         # take_turn(), so a Cleric can't just spam heal every single turn.
         self.heal_cooldown = 0
+        self.revive_cooldown = 0
 
         # Set by dismiss() -- a dismissed companion stays in the world
         # (see dismiss()/_leave_party()) but is no longer part of the
@@ -2108,7 +2112,7 @@ class CombatCompanion(SummonedEntity):
         Override: a hit that would drop this companion to 0 HP downs
         them instead of killing them outright, mirroring Player.is_dying
         so the party gets a chance to revive them (see _go_down(),
-        _take_downed_turn(), and cast_heal() below) before they're lost
+        _take_downed_turn(), and cast_revive() below) before they're lost
         for good. A hit landed while already downed finishes them off --
         no second chance at 0 HP once someone's already piling on.
         """
@@ -2122,6 +2126,15 @@ class CombatCompanion(SummonedEntity):
             self.hp = 0
             self._go_down(game_instance)
         return amount
+
+    def heal(self, amount):
+        """Restore HP without reviving a downed companion."""
+        if not self.alive or self.is_downed or amount <= 0:
+            return 0
+
+        old_hp = self.hp
+        self.hp = min(self.max_hp, self.hp + amount)
+        return self.hp - old_hp
 
     def _go_down(self, game_instance):
         self.is_downed = True
@@ -2215,18 +2228,13 @@ class CombatCompanion(SummonedEntity):
 
     def cast_heal(self, target, game_instance):
         """
-        A Cleric's mace-and-prayer heal: restores HP to `target`,
-        reviving them from downed/dying if that's what they needed.
+        A Cleric's mace-and-prayer heal: restores HP to a conscious
+        `target`. Downed allies require the dedicated cast_revive().
         Amount scales with Wisdom -- CLERIC's primary stat -- the same
         way every other stat bonus in this file ties back to
         CompanionClass.primary_stat.
         """
         target_name = getattr(target, "name", "them")
-        was_incapacitated = (
-            getattr(target, "is_downed", False)
-            or getattr(target, "is_dying", False)
-            or getattr(target, "is_stable", False)
-        )
 
         heal_modifier = max(0, self.get_ability_modifier(self.wisdom))
         heal_rolls = [random.randint(1, 8)]
@@ -2244,53 +2252,77 @@ class CombatCompanion(SummonedEntity):
             FloatingText(target.x, target.y, f"+{healed}", (100, 255, 100))
         )
 
-        if isinstance(target, CombatCompanion) and target.is_downed and target.hp > 0:
+    def cast_revive(self, target, game_instance):
+        """Revive an incapacitated party member at half HP, once per cooldown."""
+        if self.revive_cooldown > 0 or not getattr(target, "alive", False):
+            return False
+
+        companion_downed = isinstance(target, CombatCompanion) and target.is_downed
+        player_downed = (
+            target is self.owner
+            and (
+                getattr(target, "is_dying", False)
+                or getattr(target, "is_stable", False)
+            )
+        )
+        if not (companion_downed or player_downed):
+            return False
+
+        target.hp = max(1, target.max_hp // 2)
+        if companion_downed:
             target.is_downed = False
             target.stabilized = False
-            game_instance.message_log.add_message(
-                f"{target_name} stirs back to consciousness!", (100, 255, 100)
-            )
-        elif (
-            was_incapacitated and target.hp > 0
-            and not getattr(target, "is_dying", False)
-            and not getattr(target, "is_stable", False)
-        ):
-            # Player.heal() already clears is_dying/is_stable itself
-            # (see Player._wake_up()) -- this just adds the Cleric's own
-            # flavor line on top of whatever heal()'s own message logged.
-            game_instance.message_log.add_message(
-                f"{target_name} gasps back to consciousness!", (100, 255, 100)
-            )
+            target.death_save_successes = 0
+            target.death_save_failures = 0
+        else:
+            target._wake_up()
+
+        self.revive_cooldown = CLERIC_REVIVE_COOLDOWN_TURNS
+        game_instance.message_log.add_message(
+            f"{self.name} uses Revive on {target.name}, restoring them to {target.hp} HP!",
+            (100, 255, 100),
+        )
+        game_instance.floating_texts.append(
+            FloatingText(target.x, target.y, f"+{target.hp}", (100, 255, 100))
+        )
+        return True
 
     # -- turn AI: cleric support ----------------------------------------------
 
     def _take_cleric_support_turn(self, game_map, game_instance):
         """
         A Cleric's turn priority ahead of the normal stance-driven combat
-        AI: revive a downed/unconscious player first, then a downed
-        ally, then (only if not personally under threat) top off
+        AI: use the dedicated Revive on a downed/unconscious player first,
+        then a downed ally, then (only if not personally under threat) top off
         whoever's hurt worst -- including the Cleric itself. Returns
         True if this handled the turn, False to fall through to
         _take_melee_turn()/_take_ranged_turn().
 
-        Gated on heal_cooldown: while on cooldown, healing is off the
-        table entirely and this falls straight through to combat.
+        Revive has its own long cooldown; routine healing continues to use
+        heal_cooldown and cannot bring a downed companion back up.
         """
-        if self.heal_cooldown > 0:
-            return False
-
         player = self.owner
         player_incapacitated = getattr(player, "is_dying", False) or getattr(player, "is_stable", False)
         if player_incapacitated and getattr(player, "alive", True):
-            return self._support_target(player, game_map, game_instance)
+            if self.revive_cooldown > 0:
+                return False
+            return self._support_revive_target(player, game_map, game_instance)
 
         downed_allies = [
             companion for companion in getattr(game_instance, "combat_companions", [])
-            if companion is not self and companion.alive and companion.is_downed
+            if companion is not self
+            and companion.alive
+            and companion.is_downed
+            and not companion.dismissed
         ]
         if downed_allies:
+            if self.revive_cooldown > 0:
+                return False
             nearest = min(downed_allies, key=lambda c: _chebyshev_distance(self.x, self.y, c.x, c.y))
-            return self._support_target(nearest, game_map, game_instance)
+            return self._support_revive_target(nearest, game_map, game_instance)
+
+        if self.heal_cooldown > 0:
+            return False
 
         if self._gather_enemies(game_instance, max_distance=1):
             return False  # under threat -- fight rather than heal
@@ -2314,6 +2346,12 @@ class CombatCompanion(SummonedEntity):
             return self._support_target(nearest, game_map, game_instance)
 
         return False
+
+    def _support_revive_target(self, target, game_map, game_instance):
+        """Use Revive when adjacent, otherwise move toward the downed ally."""
+        if _chebyshev_distance(self.x, self.y, target.x, target.y) <= 1:
+            return self.cast_revive(target, game_instance)
+        return self._approach(game_map, game_instance, target.x, target.y)
 
     def _support_target(self, target, game_map, game_instance):
         """Heal `target` if already adjacent, otherwise close the
@@ -2351,6 +2389,8 @@ class CombatCompanion(SummonedEntity):
         self._debug_path = None
         if self.heal_cooldown > 0:
             self.heal_cooldown -= 1
+        if self.revive_cooldown > 0:
+            self.revive_cooldown -= 1
 
         if self.mood != CompanionMood.NEUTRAL:
             self.mood_recovery_timer += 1
