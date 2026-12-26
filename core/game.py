@@ -10758,9 +10758,22 @@ class Game:
         # --- Layout ---
         PAD       = 14
         W         = 440
-        ROW_H     = font_body.get_linesize() * 2 + 7  # header line + sub line + gap
-        HEADER_H  = PAD + 22 + PAD                     # title + divider + breathing room
-        H         = HEADER_H + ROW_H * len(choices)
+        TEXT_W    = W - PAD * 2
+        LINE_H    = font_body.get_linesize()
+        HEADER_H  = PAD + 22 + PAD
+        rows = []
+        for choice in choices:
+            cancel_hint = " / ESC" if choice.get("is_cancel") else ""
+            header = f"[{choice['key']}{cancel_hint}] {choice['label']}"
+            description = f"    {choice['description']}"
+            header_lines = self._wrap_text(header, font_body, TEXT_W)
+            description_lines = self._wrap_text(description, font_body, TEXT_W)
+            rows.append((choice, header_lines, description_lines))
+
+        H = HEADER_H + sum(
+            (len(header_lines) + len(description_lines)) * LINE_H + 11
+            for _, header_lines, description_lines in rows
+        )
         sx        = (config.GAME_AREA_WIDTH - W) // 2
         sy        = (config.SCREEN_HEIGHT   - H) // 2
 
@@ -10784,15 +10797,15 @@ class Game:
 
         # Choices, in whatever order/count the scenario's JSON declared them
         y = sy + PAD + 32
-        for choice in choices:
-            cancel_hint = " / ESC" if choice.get("is_cancel") else ""
-            header = f"[{choice['key']}{cancel_hint}] {choice['label']}"
-            h_surf = font_body.render(header, True, choice["color"])
-            s_surf = font_body.render(f"    {choice['description']}", True, (90, 90, 100))
-            self.screen.blit(h_surf, (sx + PAD, y))
-            y += font_body.get_linesize() + 1
-            self.screen.blit(s_surf, (sx + PAD, y))
-            y += font_body.get_linesize() + 6
+        for choice, header_lines, description_lines in rows:
+            for line in header_lines:
+                self.screen.blit(font_body.render(line, True, choice["color"]), (sx + PAD, y))
+                y += LINE_H
+            y += 1
+            for line in description_lines:
+                self.screen.blit(font_body.render(line, True, (90, 90, 100)), (sx + PAD, y))
+                y += LINE_H
+            y += 10
 
     def render_shop_menu(self):
         """

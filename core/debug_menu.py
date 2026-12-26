@@ -11,7 +11,7 @@ from world.world_time import TimeUnit
 
 PLAYABLE_STATES = (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
 SPAWN_STATES = (GameState.DUNGEON, GameState.OVERWORLD)
-TABS = ("Time", "Player", "Items", "Monsters", "NPCs", "Weather", "Debug")
+TABS = ("Player", "NPCs", "Encounters", "Dungeons", "Debug")
 VISIBLE_ROWS = 14
 DEBUG_DUNGEON_ID_BASE = -(1 << 62)
 
@@ -83,30 +83,31 @@ class DebugMenu:
 
     def _refresh(self):
         builders = (
-            self._time_entries, self._player_entries, self._item_entries,
-            self._monster_entries, self._npc_entries, self._weather_entries,
-            self._debug_entries,
+            self._player_entries, self._npc_entries, self._encounter_entries,
+            self._dungeon_entries, self._debug_entries,
         )
         self.entries = builders[self.tab]()
 
-    def _time_entries(self):
-        entries = [(f"Advance {hours}h", lambda h=hours: self._advance_time(h * 60)) for hours in (1, 6, 24)]
+    def _time_tree(self):
+        entries = {
+            f"Advance {hours}h": lambda h=hours: self._advance_time(h * 60)
+            for hours in (1, 6, 24)
+        }
         for label, hour in (("dawn", 6), ("noon", 12), ("dusk", 18), ("midnight", 0)):
-            entries.append((f"Skip to {label} ({hour:02d}:00)", lambda h=hour: self._skip_to(h)))
+            entries[f"Skip to {label} ({hour:02d}:00)"] = lambda h=hour: self._skip_to(h)
         return entries
 
     def _player_entries(self):
-        return [
-            (f"God mode: {'ON' if self.game.player.god_mode else 'OFF'}", self._toggle_god_mode),
-            ("Level up", lambda: self._level_up(1)),
-            ("Level up x5", lambda: self._level_up(5)),
-            ("Full heal", self._full_heal),
-            ("Fill hunger", self._fill_hunger),
-            ("Add 100 gold", self._add_gold),
-        ]
-
-    def _item_entries(self):
-        return self._tree_entries(self._item_tree())
+        tree = {
+            f"God mode: {'ON' if self.game.player.god_mode else 'OFF'}": self._toggle_god_mode,
+            "Level up": lambda: self._level_up(1),
+            "Level up x5": lambda: self._level_up(5),
+            "Full heal": self._full_heal,
+            "Fill hunger": self._fill_hunger,
+            "Add 100 gold": self._add_gold,
+            "Items": self._item_tree(),
+        }
+        return self._tree_entries(tree)
 
     def _tree_entries(self, tree):
         node = tree
@@ -152,23 +153,34 @@ class DebugMenu:
         }
         return (folders.get(type(item), "Misc"),)
 
-    def _monster_entries(self):
-        classes = [
-            cls for name, cls in inspect.getmembers(monsters, inspect.isclass)
+    def _monster_tree(self):
+        return {
+            cls.__name__: lambda monster_class=cls: self._spawn_monster(monster_class)
+            for _, cls in inspect.getmembers(monsters, inspect.isclass)
             if issubclass(cls, monsters.Monster)
             and list(inspect.signature(cls).parameters) == ["x", "y"]
-        ]
-        return [(cls.__name__, lambda c=cls: self._spawn_monster(c)) for cls in classes]
+        }
 
-    def _weather_entries(self):
-        return [
-            (f"{kind.title()}{' (current)' if kind == self.game.weather else ''}",
-             lambda k=kind: self._set_weather(k))
+    def _weather_tree(self):
+        return {
+            f"{kind.title()}{' (current)' if kind == self.game.weather else ''}":
+                lambda weather=kind: self._set_weather(weather)
             for kind in WEATHER_TYPES
-        ]
+        }
 
     def _npc_entries(self):
         return self._tree_entries(self._npc_tree())
+
+    def _encounter_entries(self):
+        return self._tree_entries(self._encounter_tree())
+
+    def _encounter_tree(self):
+        tree = {"Combat": {}, "Non-combat": {}}
+        for scenario in sorted(self.game.world_encounter_scenarios, key=lambda item: item["id"]):
+            category = "Combat" if scenario["is_combat"] else "Non-combat"
+            label = scenario["id"].replace("world_encounter_", "").replace("_", " ").title()
+            tree[category][label] = lambda encounter=scenario: self._trigger_world_encounter(encounter)
+        return tree
 
     def _npc_tree(self):
         from entities.companions import CLERIC, FIGHTER, RANGER, ROGUE, WIZARD
@@ -197,22 +209,27 @@ class DebugMenu:
                 )
                 for victim_type, preset in sorted(self.game._victim_presets.items())
             },
+            "Monsters": self._monster_tree(),
             "Town NPCs": {
                 cls.__name__: lambda npc_class=cls: self._spawn_town_npc(npc_class)
                 for cls in (Townsfolk, Blacksmith, Priest, Innkeeper, Shopkeeper, OwlbearCub)
             },
         }
 
-    def _debug_entries(self):
+    def _dungeon_entries(self):
         from world.dungeon_themes import THEMES
 
+        return [
+            (theme.name, lambda key=theme.key: self._spawn_dungeon(key))
+            for theme in sorted(THEMES.values(), key=lambda theme: theme.name)
+        ]
+
+    def _debug_entries(self):
         state = "ON" if self.game.debug_show_pathfinding else "OFF"
         tree = {
             f"NPC/companion paths: {state}": self._toggle_pathfinding,
-            "Dungeon Spawns": {
-                theme.name: lambda key=theme.key: self._spawn_dungeon(key)
-                for theme in sorted(THEMES.values(), key=lambda theme: theme.name)
-            },
+            "Time": self._time_tree(),
+            "Weather": self._weather_tree(),
         }
         return self._tree_entries(tree)
 
@@ -406,6 +423,28 @@ class DebugMenu:
             self.game._resort_turn_order_preserving_current()
         self.game.update_fov()
         self._log(f"spawned encounter victim {victim.name}.")
+
+    def _trigger_world_encounter(self, scenario):
+        game = self.game
+        if game.game_state != GameState.OVERWORLD:
+            self._log("world encounters can only be started in the overworld.")
+            return
+        if game._world_encounter_target is not None or game._world_encounter_pending_stage_index is not None:
+            self._log("finish the current world encounter before starting another.")
+            return
+        if game.companions:
+            self._log("dismiss or finish escorting companions before starting a world encounter.")
+            return
+
+        game._world_encounter_target_victims = []
+        game._world_encounter_story_id = game._create_world_encounter_story(scenario)
+        game._world_encounter_cooldown = game.WORLD_ENCOUNTER_COOLDOWN_STEPS
+        game._world_encounter_aftermath = None
+        self.is_open = False
+        self.path = []
+        self.selected = 0
+        game._enter_world_encounter_stage(scenario, 0)
+        self._log(f"started the {scenario['id'].replace('world_encounter_', '').replace('_', ' ')} encounter.")
 
     def _spawn_town_npc(self, npc_class):
         position = self._find_spawn_position(
