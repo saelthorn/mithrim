@@ -311,7 +311,7 @@ from core.debug_menu import DebugMenu
 from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
 from world.map import GameMap
 from world.dungeon_generator import generate_dungeon, room_interior_area
-from world.dungeon_themes import theme_for_entrance
+from world.dungeon_themes import THEMES, theme_for_entrance
 from world.chunk_materializer import materialize_overworld_chunk
 from world.world_map import (
     generate_world_map,
@@ -584,6 +584,7 @@ class Game:
         # never has to guard against an unset id (e.g. via the legacy,
         # currently-unreachable GameState.TAVERN doorway further down).
         self.current_dungeon_id = (0, 0)
+        self._debug_dungeon_theme_key = None
         self.cleared_dungeon_floors = set()  # (dungeon_id, level_number) keys already rewarded
         self.overworld_player_pos = None
         self.chunk_biomes = {}
@@ -4661,6 +4662,7 @@ class Game:
         is placed back wherever they last stood in this chunk (e.g. climbing
         out of a dungeon), or near the center of the map on a first visit.
         """
+        self._debug_dungeon_theme_key = None
         self.game_state = GameState.OVERWORLD
         self._previous_game_state = GameState.OVERWORLD
         self._environment_state = GameState.OVERWORLD
@@ -5303,6 +5305,8 @@ class Game:
         ) & 0xFFFFFFFF
 
     def _dungeon_theme(self):
+        if self._debug_dungeon_theme_key is not None:
+            return THEMES[self._debug_dungeon_theme_key]
         chunk_coord, _ = world_position_to_chunk_local(self.current_dungeon_id)
         return theme_for_entrance(self.world_seed, chunk_coord, self.get_chunk_biome(chunk_coord))
 
@@ -5375,6 +5379,10 @@ class Game:
         rooms, self.stairs_positions, self.torch_light_sources, prison_prisoners = generate_dungeon(
             self.game_map, level_number, seed=dungeon_seed, spawn_downstairs=not is_final_floor,
             profile=floor_profile
+        )
+        centerpiece_room = next(
+            (room for room in rooms if getattr(room, "is_centerpiece", False)),
+            None,
         )
         if floor_profile is not None:
             self.message_log.add_message(f"{dungeon_theme.name}: {floor_profile.name}", (180, 120, 200))
@@ -5557,6 +5565,9 @@ class Game:
 
                 # Spawn a group of related monsters (1-4 per room)
                 spawned = self.spawn_monster_group(room, chosen_monster_class, self.game_map, possible_monsters)
+
+        if centerpiece_room is not None:
+            self._spawn_centerpiece_monster(centerpiece_room, possible_monsters)
 
         if len(rooms) > 2 and random.random() < 0.2: # Healer spawnrate
             shuffled_healer_rooms = list(rooms[1:-1])
@@ -8230,6 +8241,65 @@ class Game:
                     return entity
         return None
 
+    def _spawn_centerpiece_monster(self, room, possible_monsters):
+        if any(
+            isinstance(entity, Monster)
+            and getattr(entity, "alive", True)
+            and room.contains(entity.x, entity.y)
+            for entity in self.entities
+        ):
+            return
+
+        center = room.center()
+        stairs = set(self.stairs_positions.values())
+        occupied_positions = {
+            (entity.x, entity.y)
+            for entity in self.entities
+            if getattr(entity, "alive", True)
+        }
+        item_positions = {
+            (item.x, item.y)
+            for item in self.game_map.items_on_ground
+        }
+        valid_positions = [
+            (x, y)
+            for x, y in room.inner_tiles()
+            if (x, y) != center
+            and (x, y) not in stairs
+            and (x, y) not in occupied_positions
+            and (x, y) not in item_positions
+            and self.game_map.is_walkable(x, y)
+            and not is_water_tile(self.game_map.tiles[y][x])
+            and not is_prison_cell_position(self.game_map, x, y)
+        ]
+        if not valid_positions:
+            valid_positions = [
+                center
+            ] if (
+                center not in stairs
+                and center not in occupied_positions
+                and center not in item_positions
+                and self.game_map.is_walkable(*center)
+                and not is_water_tile(self.game_map.tiles[center[1]][center[0]])
+                and not is_prison_cell_position(self.game_map, *center)
+            ) else []
+        if not valid_positions:
+            self.message_log.add_message(
+                "Could not find a free tile for the centerpiece monster.",
+                (255, 0, 0),
+            )
+            return
+
+        monster_pool = [monster_class for monster_class in possible_monsters if monster_class is not Mimic]
+        monster_class = random.choice(monster_pool or [GiantRat])
+        valid_positions.sort(key=lambda position: (
+            (position[0] - center[0]) ** 2 + (position[1] - center[1]) ** 2
+        ))
+        spawn_x, spawn_y = random.choice(valid_positions[:8])
+        monster = monster_class(spawn_x, spawn_y)
+        monster.group_id = f"dungeon_pack:{uuid.uuid4().hex[:8]}"
+        self.entities.append(monster)
+
     def spawn_monster_group(self, room, primary_monster_class, game_map, possible_monsters):
         """
         Spawns a group of related monsters in a room.
@@ -8448,6 +8518,7 @@ class Game:
                     self.current_dungeon_id = chunk_local_to_world_position(
                         self.overworld_chunk_coord, (new_x, new_y)
                     )
+                    self._debug_dungeon_theme_key = None
                     self.message_log.add_message("You descend into the dungeon...", (100, 255, 100))
                     self.generate_level(1)
                     return True

@@ -13,6 +13,7 @@ PLAYABLE_STATES = (GameState.DUNGEON, GameState.OVERWORLD, GameState.TAVERN)
 SPAWN_STATES = (GameState.DUNGEON, GameState.OVERWORLD)
 TABS = ("Time", "Player", "Items", "Monsters", "NPCs", "Weather", "Debug")
 VISIBLE_ROWS = 14
+DEBUG_DUNGEON_ID_BASE = -(1 << 62)
 
 
 class DebugMenu:
@@ -25,6 +26,7 @@ class DebugMenu:
         self.selected = 0
         self.entries = []
         self.path = []
+        self.dungeon_spawn_serial = 0
         self.font = pygame.font.SysFont("consolas", 16)
 
     # -- input --------------------------------------------------------------
@@ -198,8 +200,17 @@ class DebugMenu:
         }
 
     def _debug_entries(self):
+        from world.dungeon_themes import THEMES
+
         state = "ON" if self.game.debug_show_pathfinding else "OFF"
-        return [(f"NPC/companion paths: {state}", self._toggle_pathfinding)]
+        tree = {
+            f"NPC/companion paths: {state}": self._toggle_pathfinding,
+            "Dungeon Spawns": {
+                theme.name: lambda key=theme.key: self._spawn_dungeon(key)
+                for theme in sorted(THEMES.values(), key=lambda theme: theme.name)
+            },
+        }
+        return self._tree_entries(tree)
 
     # -- actions ------------------------------------------------------------
 
@@ -236,6 +247,24 @@ class DebugMenu:
         self._refresh()
         state = "ON" if self.game.debug_show_pathfinding else "OFF"
         self._log(f"NPC/companion pathfinding overlay {state}.")
+
+    def _spawn_dungeon(self, theme_key):
+        game = self.game
+        if game.game_state == GameState.DUNGEON:
+            game._snapshot_dungeon_level(game.current_level)
+        elif game.game_state == GameState.OVERWORLD:
+            game.overworld_player_pos = (game.player.x, game.player.y)
+
+        self.dungeon_spawn_serial += 1
+        game.current_dungeon_id = (DEBUG_DUNGEON_ID_BASE, self.dungeon_spawn_serial)
+        game._debug_dungeon_theme_key = theme_key
+        game.entered_dungeon_from_overworld = True
+        game.game_state = GameState.OVERWORLD
+        game.generate_level(1)
+        self.is_open = False
+        self.path = []
+        self.selected = 0
+        self._log(f"generated the {game._dungeon_theme().name}.")
 
     def _level_up(self, levels):
         player = self.game.player

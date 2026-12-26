@@ -182,16 +182,17 @@ def setup_tile_mapping():
         '.4':   (14 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Four
         'w':    (15 * CELL_DIM, 4 * CELL_DIM),  # Window
         '`2':   (10 * CELL_DIM, 4 * CELL_DIM), # Dungeon Grass Two
-        'dc':   (16 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Cauldron
+        'dcau': (16 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Cauldron
         'dt':   (17 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Tent
         'drc':  (18 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Ritual Circle
-        'ds1':  (19 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Shelf One
-        'ds2':  (20 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Shelf Two
-        'dbrc': (21 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Barricade
-        'dchr': (22 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Chair
-        'dtbl': (23 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Table
-        'd3b':  (19 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Three Barrels
-        'd2c':  (20 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Two Crates
+        'dbnr': (19 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Banner
+        'ds1':  (20 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Shelf One
+        'ds2':  (21 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Shelf Two
+        'dbrc': (22 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Barricade
+        'dchr': (23 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Chair
+        'dtbl': (24 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Table
+        'd3b':  (20 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Three Barrels
+        'd2c':  (21 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Two Crates
         'tm':   (7 * CELL_DIM,  5 * CELL_DIM),  # Tomb 
         'otm':  (8 * CELL_DIM,  5 * CELL_DIM), # Open Tomb
         'dbd':  (9 * CELL_DIM,  5 * CELL_DIM),   # Dungeon Bed

@@ -105,6 +105,20 @@ def _decor(game_map, hub, x, y, decor, stairs_positions):
         _place_decor(game_map, x, y, decor, stairs_positions)
 
 
+def _place_item(game_map, hub, x, y, template, stairs_positions):
+    if not hub.contains(x, y) or not _is_open_floor(game_map, x, y, stairs_positions):
+        return False
+    if any(item.x == x and item.y == y for item in game_map.items_on_ground):
+        return False
+
+    from items.items import clone_item
+
+    item = clone_item(template)
+    item.x, item.y = x, y
+    game_map.items_on_ground.append(item)
+    return True
+
+
 def _scatter(game_map, hub, choices, chance, stairs_positions, min_dist=0, max_dist=99):
     center_x, center_y = hub.center()
     for x, y in hub.inner_tiles():
@@ -112,11 +126,24 @@ def _scatter(game_map, hub, choices, chance, stairs_positions, min_dist=0, max_d
             _decor(game_map, hub, x, y, random.choice(choices), stairs_positions)
 
 
+def _stockpile(game_map, hub, stairs_positions, count, excluded=()):
+    choices = (tile.crate, tile.barrel, tile.dungeon_two_crates, tile.dungeon_three_barrels)
+    edges = [position for position in hub.edge_tiles() if position not in excluded]
+    random.shuffle(edges)
+    placed = 0
+    for x, y in edges:
+        if _block(game_map, hub, x, y, random.choice(choices), stairs_positions):
+            placed += 1
+            if placed == count:
+                break
+
+
 def dress_cathedral(game_map, hub, stairs_positions, is_final):
     cx, cy = hub.center()
+    _decor(game_map, hub, cx, cy, tile.dungeon_ritual_circle, stairs_positions)
     _block(game_map, hub, cx, cy - 8, tile.altar, stairs_positions)
     for dx in (-2, 2):
-        _block(game_map, hub, cx + dx, cy - 8, tile.banner, stairs_positions)
+        _block(game_map, hub, cx + dx, cy - 8, tile.dungeon_banner, stairs_positions)
     for y in (cy - 7, cy - 5, cy + 5, cy + 7):
         for dx in (-2, 2):
             _block(game_map, hub, cx + dx, y, tile.dungeon_pillar, stairs_positions)
@@ -127,9 +154,15 @@ def dress_cathedral(game_map, hub, stairs_positions, is_final):
         for dx in (-3, -2, 2, 3):
             if random.random() < 0.85:
                 _decor(game_map, hub, cx + dx, y, random.choice((tile.rubble, tile.rubble, tile.bones)), stairs_positions)
+    for dx in (-8, 8):
+        for dy in (-2, 2):
+            _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_banner, stairs_positions)
+        _block(game_map, hub, cx + dx, cy, tile.torch, stairs_positions)
+    _block(game_map, hub, cx, cy + 8, tile.torch, stairs_positions)
+    _stockpile(game_map, hub, stairs_positions, 4)
     if is_final:
         for dx, dy in ((3, 0), (-3, 0), (0, 3), (0, -3)):
-            _block(game_map, hub, cx + dx, cy + dy, tile.ritual_circle, stairs_positions)
+            _decor(game_map, hub, cx + dx, cy + dy, tile.dungeon_ritual_circle, stairs_positions)
 
 
 def dress_cavern(game_map, hub, stairs_positions, is_final):
@@ -138,17 +171,17 @@ def dress_cavern(game_map, hub, stairs_positions, is_final):
     spots = [(-5, -3), (5, -3), (-5, 3), (5, 3), (0, -5), (0, 5)]
     random.shuffle(spots)
     for dx, dy in spots[:4]:
-        _block(game_map, hub, cx + dx, cy + dy, tile.tent, stairs_positions)
-    _block(game_map, hub, cx + 2, cy - 1, tile.cauldron, stairs_positions)
+        _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_tent, stairs_positions)
+    _block(game_map, hub, cx + 2, cy - 1, tile.dungeon_cauldron, stairs_positions)
+    for dx in (-2, 2):
+        _block(game_map, hub, cx + dx, cy - 5, tile.dungeon_shelf_one, stairs_positions)
+        _block(game_map, hub, cx + dx, cy + 5, tile.dungeon_bed, stairs_positions)
 
-    edges = sorted(hub.edge_tiles())
-    random.shuffle(edges)
-    for x, y in edges[:6]:
-        _block(game_map, hub, x, y, random.choice((tile.crate, tile.barrel)), stairs_positions)
-    _scatter(game_map, hub, (tile.bones, tile.bones, tile.fresh_bones, tile.rubble), 0.18, stairs_positions, 3, 9)
+    _stockpile(game_map, hub, stairs_positions, 8)
+    _scatter(game_map, hub, (tile.bones, tile.bones, tile.fresh_bones, tile.rubble, tile.mushroom), 0.2, stairs_positions, 3, 9)
     if is_final:
         for dx in (-6, 6):
-            _block(game_map, hub, cx + dx, cy, tile.banner, stairs_positions)
+            _block(game_map, hub, cx + dx, cy, tile.dungeon_banner, stairs_positions)
 
 
 def dress_hall_of_kings(game_map, hub, stairs_positions, is_final):
@@ -167,15 +200,25 @@ def dress_hall_of_kings(game_map, hub, stairs_positions, is_final):
         _decor(game_map, hub, cx, cy - 10, tile.rubble, stairs_positions)
     for dx in (-2, 2):
         _block(game_map, hub, cx + dx, cy - 10, tile.torch, stairs_positions)
+    for y in (cy - 9, cy - 3, cy + 3, cy + 9):
+        for dx in (-6, 6):
+            _block(game_map, hub, cx + dx, y, tile.dungeon_banner, stairs_positions)
+    if is_final:
+        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+            _decor(game_map, hub, cx + dx, cy + dy, tile.dungeon_ritual_circle, stairs_positions)
+    _stockpile(game_map, hub, stairs_positions, 6)
 
 
 def dress_web_hall(game_map, hub, stairs_positions, is_final):
     cx, cy = hub.center()
-    _scatter(game_map, hub, (tile.fresh_bones, tile.fresh_bones, tile.bones, tile.mushroom), 0.22, stairs_positions, 3, 9)
+    _scatter(game_map, hub, (tile.fresh_bones, tile.fresh_bones, tile.bones, tile.mushroom, tile.mushroom), 0.24, stairs_positions, 3, 9)
+    for dx, dy in ((-2, -2), (2, -2), (-2, 2), (2, 2)):
+        _block(game_map, hub, cx + dx, cy + dy, tile.cob_web, stairs_positions)
     web_tiles = [(x, y) for x, y in hub.inner_tiles() if 3 <= math.hypot(x - cx, y - cy) <= 9]
     random.shuffle(web_tiles)
-    for x, y in web_tiles[:14 if is_final else 10]:
+    for x, y in web_tiles[:20 if is_final else 16]:
         _block(game_map, hub, x, y, tile.cob_web, stairs_positions)
+    _stockpile(game_map, hub, stairs_positions, 4)
 
 
 def dress_arena(game_map, hub, stairs_positions, is_final):
@@ -183,13 +226,18 @@ def dress_arena(game_map, hub, stairs_positions, is_final):
     for dx, dy in ((5, 5), (-5, 5), (5, -5), (-5, -5)):
         _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_pillar, stairs_positions)
     for dx, dy in ((0, -8), (0, 8), (-8, 0), (8, 0)):
-        _block(game_map, hub, cx + dx, cy + dy, tile.banner, stairs_positions)
+        _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_banner, stairs_positions)
     _block(game_map, hub, cx - 3, cy - 7, tile.forge, stairs_positions)
     _block(game_map, hub, cx + 3, cy - 7, tile.anvil, stairs_positions)
-    _scatter(game_map, hub, (tile.bones, tile.fresh_bones, tile.rubble), 0.3, stairs_positions, 3, 4.5)
+    _block(game_map, hub, cx - 5, cy - 7, tile.dungeon_shelf_one, stairs_positions)
+    _block(game_map, hub, cx + 5, cy - 7, tile.dungeon_shelf_two, stairs_positions)
+    for dx, dy in ((-7, 0), (7, 0), (0, -7), (0, 7)):
+        _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_barricade, stairs_positions)
+    _scatter(game_map, hub, (tile.bones, tile.fresh_bones, tile.rubble), 0.34, stairs_positions, 3, 4.5)
     if is_final:
         for dx, dy in ((6, 3), (-6, 3), (6, -3), (-6, -3)):
             _block(game_map, hub, cx + dx, cy + dy, random.choice((tile.crate, tile.barrel)), stairs_positions)
+    _stockpile(game_map, hub, stairs_positions, 6)
 
 
 def dress_atrium(game_map, hub, stairs_positions, is_final):
@@ -201,27 +249,56 @@ def dress_atrium(game_map, hub, stairs_positions, is_final):
     for dx, dy in ((6, 6), (-6, 6), (6, -6), (-6, -6)):
         _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_pillar, stairs_positions)
     _block(game_map, hub, cx, cy - 6, tile.altar, stairs_positions)
-    _scatter(game_map, hub, (tile.dungeon_grass, tile.dungeon_grass_two, tile.rubble, tile.mushroom), 0.12, stairs_positions)
+    for dx, dy in ((-7, 0), (7, 0), (0, -7), (0, 7)):
+        _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_banner, stairs_positions)
+    for dx, dy in ((-6, 0), (6, 0), (0, 6)):
+        _decor(game_map, hub, cx + dx, cy + dy, tile.dungeon_grass, stairs_positions)
+    _scatter(game_map, hub, (tile.dungeon_grass, tile.dungeon_grass_two, tile.rubble, tile.mushroom, tile.mushroom), 0.16, stairs_positions)
+    _stockpile(game_map, hub, stairs_positions, 6)
 
 
 def dress_feast_hall(game_map, hub, stairs_positions, is_final):
+    from items.items import iron_short_sword, meat
+
     cx, cy = hub.center()
+    _scatter(game_map, hub, (tile.bones, tile.rubble, tile.rubble), 0.14, stairs_positions, 4)
+
     for x in range(cx - 6, cx + 7):
-        _block(game_map, hub, x, cy - 2, tile.table, stairs_positions)
+        _block(game_map, hub, x, cy - 2, tile.dungeon_table, stairs_positions)
         if x % 2 == 0:
-            _decor(game_map, hub, x, cy - 3, tile.chair, stairs_positions)
-            _decor(game_map, hub, x, cy - 1, tile.chair, stairs_positions)
+            _decor(game_map, hub, x, cy - 3, tile.dungeon_chair, stairs_positions)
+            _decor(game_map, hub, x, cy - 1, tile.dungeon_chair, stairs_positions)
+
+    for dungeon_table_range in (range(cx - 8, cx - 3), range(cx + 4, cx + 9)):
+        for x in dungeon_table_range:
+            _block(game_map, hub, x, cy + 1, tile.dungeon_table, stairs_positions)
+    for seat_range in (range(cx - 7, cx - 3, 2), range(cx + 5, cx + 9, 2)):
+        for x in seat_range:
+            for y in (cy, cy + 2):
+                _decor(game_map, hub, x, y, tile.dungeon_chair, stairs_positions)
+
     for dx in (-5, 5):
         _block(game_map, hub, cx + dx, cy - 4, tile.fireplace, stairs_positions)
 
-    edges = sorted(hub.edge_tiles())
-    random.shuffle(edges)
-    for x, y in edges[:8]:
-        _block(game_map, hub, x, y, random.choice((tile.crate, tile.barrel)), stairs_positions)
-    _scatter(game_map, hub, (tile.bones, tile.rubble, tile.rubble), 0.1, stairs_positions)
+    for dx in (-9, 9):
+        for y in (cy - 2, cy + 1):
+            _block(game_map, hub, cx + dx, y, tile.dungeon_banner, stairs_positions)
+    for dx in (-3, 3):
+        _block(game_map, hub, cx + dx, cy + 7, tile.dungeon_banner, stairs_positions)
+
+    meat_positions = ((cx - 3, cy + 2), (cx + 3, cy + 2))
+    sword_positions = ((cx - 2, cy + 6), (cx + 2, cy + 6))
+    item_positions = set(meat_positions + sword_positions)
+    _stockpile(game_map, hub, stairs_positions, 16, item_positions)
+
+    for x, y in meat_positions:
+        _place_item(game_map, hub, x, y, meat, stairs_positions)
+    for x, y in sword_positions:
+        _place_item(game_map, hub, x, y, iron_short_sword, stairs_positions)
+
     if is_final:
         for dx in (-9, 9):
-            _block(game_map, hub, cx + dx, cy - 3, tile.banner, stairs_positions)
+            _block(game_map, hub, cx + dx, cy - 3, tile.dungeon_banner, stairs_positions)
 
 
 CENTERPIECES = {
