@@ -1729,9 +1729,19 @@ class Monster:
             if isinstance(entity, TownNPC) and entity.alive and entity._is_adventurer()
         )
 
-        for entity in candidates:
-            if not entity.alive:
-                continue
+        living_candidates = [entity for entity in candidates if entity.alive]
+        active_candidates = [
+            entity for entity in living_candidates
+            if not (
+                getattr(entity, 'is_downed', False)
+                or getattr(entity, 'is_dying', False)
+                or getattr(entity, 'is_stable', False)
+            )
+        ]
+
+        # Prefer a conscious target over someone who is already down, but
+        # still attack a downed target when nobody else is available.
+        for entity in active_candidates or living_candidates:
             dist = self.distance_to(entity.x, entity.y)
             if dist < target_distance:
                 target_distance = dist

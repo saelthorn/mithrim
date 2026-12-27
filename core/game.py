@@ -6679,6 +6679,10 @@ class Game:
 
         # Remove dead monsters/NPCs
         self.entities = [e for e in self.entities if getattr(e, "alive", True)]
+        self._owned_blocking_entities = [
+            entity for entity in self._owned_blocking_entities
+            if getattr(entity, "alive", False)
+        ]
 
         self._check_floor_cleared()
 
@@ -9868,8 +9872,8 @@ class Game:
             self.render_items_on_ground()
             self.render_tile_highlights()
             self.render_bloodstains()
-            self.render_entities()
             self.render_death_animations()
+            self.render_entities()
             self.weather_system.draw(self.internal_surface, self.camera, self.game_map)
 
             for text_obj in self.floating_texts:
@@ -11230,8 +11234,16 @@ class Game:
         if not hasattr(self, 'game_map') or self.game_map is None:
             return        
         map_render_height = config.INTERNAL_GAME_AREA_PIXEL_HEIGHT 
-        
-        for entity in self.entities:
+
+        render_order = sorted(
+            self.entities,
+            key=lambda entity: not (
+                getattr(entity, 'is_dying', False)
+                or getattr(entity, 'is_stable', False)
+                or getattr(entity, 'is_downed', False)
+            ),
+        )
+        for entity in render_order:
             if isinstance(entity, Mimic) and entity.disguised:
                 continue 
             visibility_type = self.fov.get_visibility_type(entity.x, entity.y)
@@ -11353,7 +11365,7 @@ class Game:
         
 
     def add_death_animation(self, entity, rotation=None):
-        if any(animation["entity"] is entity for animation in self.death_animations):
+        if getattr(entity, "_death_animation_queued", False):
             return
 
         if rotation is None:
@@ -11361,9 +11373,20 @@ class Game:
         if rotation not in (90, 270):
             raise ValueError("Death animation rotation must be 90 or 270 degrees.")
 
+        entity._death_animation_queued = True
         entity.death_rotation = rotation
+        tile_size = config.TILE_SIZE * getattr(entity, 'footprint_size', 1)
+        flip_x = (
+            entity == self.player
+            or isinstance(entity, (EscortCompanion, CombatCompanion))
+        ) and not self.player.facing_right
+        # Snapshot render data so the corpse doesn't keep the full entity alive.
         self.death_animations.append({
-            "entity": entity,
+            "x": entity.x,
+            "y": entity.y,
+            "char": entity.char,
+            "tile_size": tile_size,
+            "flip_x": flip_x,
             "rotation": rotation,
             "started_at": pygame.time.get_ticks(),
             "turns_left": 12,
@@ -11400,16 +11423,17 @@ class Game:
             if fade_progress >= 1:
                 continue
 
-            entity = animation["entity"]
             active_animations.append(animation)
-            if not self.camera.is_in_viewport(entity.x, entity.y):
+            x = animation["x"]
+            y = animation["y"]
+            if not self.camera.is_in_viewport(x, y):
                 continue
 
-            visibility_type = self.fov.get_visibility_type(entity.x, entity.y)
+            visibility_type = self.fov.get_visibility_type(x, y)
             if visibility_type not in visible_types:
                 continue
 
-            screen_x, screen_y = self.camera.world_to_screen(entity.x, entity.y)
+            screen_x, screen_y = self.camera.world_to_screen(x, y)
             draw_x = screen_x * config.TILE_SIZE
             draw_y = screen_y * config.TILE_SIZE
             if not (
@@ -11421,22 +11445,18 @@ class Game:
             squish_progress = min(1.0, (now - animation["started_at"]) / 350)
             vertical_scale = 1.0 - 0.16 * squish_progress
             alpha = int(255 * (1.0 - fade_progress))
-            tile_size = config.TILE_SIZE * getattr(entity, 'footprint_size', 1)
+            tile_size = animation["tile_size"]
             color_tint = self._fov_tint(
                 visibility_type, has_torchlight, self._ambient_light_tint()
             )
-            flip_x = (
-                entity == self.player
-                or isinstance(entity, (EscortCompanion, CombatCompanion))
-            ) and not self.player.facing_right
             graphics.draw_entity_pose(
                 self.internal_surface,
                 draw_x,
                 draw_y,
-                entity.char,
+                animation["char"],
                 color_tint=color_tint,
                 tile_size=tile_size if tile_size != config.TILE_SIZE else None,
-                flip_x=flip_x,
+                flip_x=animation["flip_x"],
                 rotation=animation["rotation"],
                 vertical_scale=vertical_scale,
                 alpha=alpha,
