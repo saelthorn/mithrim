@@ -33,6 +33,77 @@ from enum import Enum
 # stutter/freeze that gets worse as monster count grows.
 MONSTER_PATHFINDING_MAX_EXPANSIONS = 400
 
+# Matchups are intentionally creature-specific: resistant styles deal half
+# damage, effective styles gain the existing bonus damage die, and omitted
+# styles remain neutral.
+_MONSTER_ATTACK_STYLE_DEFENSES = {
+    "Mimic": {"stab": "effective"},
+    "Giant Rat": {"stab": "effective"},
+    "Ooze": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Goblin": {"stab": "effective"},
+    "Goblin Archer": {"slash": "reduced", "stab": "effective"},
+    "Hobgoblin": {"slash": "reduced", "smash": "effective"},
+    "Goblin Boss": {"slash": "reduced", "smash": "effective"},
+    "Goblin Warchief": {"slash": "reduced", "smash": "effective"},
+    "Skeleton": {"slash": "reduced", "smash": "effective"},
+    "Skeleton Archer": {"slash": "reduced", "smash": "effective"},
+    "Orc": {"stab": "effective"},
+    "Centaur": {"stab": "effective"},
+    "Centaur Archer": {"slash": "reduced", "stab": "effective"},
+    "Troll": {"slash": "reduced", "smash": "effective"},
+    "Lizardfolk": {"slash": "reduced", "stab": "effective"},
+    "Lizardfolk Archer": {"slash": "reduced", "stab": "effective"},
+    "Giant Spider": {"stab": "effective"},
+    "Beholder": {"slash": "reduced", "smash": "effective"},
+    "Large Ooze": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Red Dragon": {"slash": "reduced", "stab": "effective"},
+    "Owlbear": {"slash": "effective"},
+    "Demogorgon": {"stab": "effective"},
+    "Alpha Grick": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Grick": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Gibbering Mouther": {"slash": "reduced", "stab": "effective"},
+    "Mind Flayer": {"stab": "effective"},
+    "Minotaur": {"stab": "effective"},
+    "Wererat": {"stab": "effective"},
+    "Wolf": {"stab": "effective"},
+    "Yochlol": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Red Slaad": {"stab": "effective"},
+    "Death Slaad": {"slash": "reduced", "stab": "effective"},
+    "Myconid Sprout": {"slash": "reduced", "stab": "effective"},
+    "Myconid Adult": {"slash": "reduced", "stab": "effective"},
+    "Myconid Sovereign": {"slash": "reduced", "stab": "effective"},
+    "Mezzoloth": {"slash": "reduced", "smash": "effective"},
+    "Gauth": {"slash": "reduced", "smash": "effective"},
+    "Drider": {"stab": "effective"},
+    "Arasta": {"stab": "effective"},
+    "Intellect Devourer": {"stab": "effective"},
+    "Imp": {"stab": "effective"},
+    "Wraith": {"slash": "reduced", "stab": "reduced", "smash": "reduced"},
+    "Tomb Tapper": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Cultist": {"stab": "effective"},
+    "Cult Acolyte": {"stab": "effective"},
+    "Cult Fanatic": {"slash": "reduced", "smash": "effective"},
+    "Cult Hierophant": {"stab": "effective"},
+    "Willo Wisp": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
+    "Ghoul": {"stab": "effective"},
+    "Scorpion": {"stab": "effective"},
+    "Giant Scorpion": {"stab": "effective"},
+    "Mummy": {"slash": "reduced", "smash": "effective"},
+    "Lich": {"stab": "effective"},
+    "Spiderling": {"stab": "effective"},
+    "Brood Mother": {"stab": "effective"},
+    "Orc Warrior": {"slash": "reduced", "smash": "effective"},
+    "Orc Shaman": {"stab": "effective"},
+    "Orc Warlord": {"slash": "reduced", "smash": "effective"},
+    "Crocodile": {"slash": "reduced", "stab": "effective"},
+    "Lizardfolk Shaman": {"slash": "reduced", "stab": "effective"},
+    "Lizardfolk Chieftain": {"slash": "reduced", "stab": "effective"},
+    "Bandit": {"stab": "effective"},
+    "Bandit Archer": {"slash": "reduced", "stab": "effective"},
+    "Thug": {"slash": "reduced", "smash": "effective"},
+    "Bandit Captain": {"slash": "reduced", "smash": "effective"},
+}
+
 class AI_State(Enum):
     CHASING = 1
     FLEEING = 2
@@ -215,6 +286,11 @@ class Monster:
         self.spawn_y = y
         self.char = char
         self.name = name
+        self.attack_style_defenses = dict(
+            _MONSTER_ATTACK_STYLE_DEFENSES.get(
+                name, {"slash": "normal", "stab": "normal", "smash": "normal"}
+            )
+        )
         self.color = color
         self.alive = True
         self.hp = 10  # Base HP, will be overridden in subclasses
@@ -222,7 +298,6 @@ class Monster:
         self.max_hp = 10
         self.attack_bonus = 2  # Base attack bonus, will be overridden in subclasses
         self.armor_class = 11  # Base AC, will be overridden in subclasses
-        self.attack_style_defenses = {}
         self.base_xp = 10  # Base XP, will be overridden in subclasses
         self.monster_die_type = 4  # Base die type for damage rolls, will be overridden in subclasses
         self.num_damage_dice = 1  # Number of damage dice to roll, will be overridden in subclasses
@@ -2359,7 +2434,6 @@ class Ooze(Monster):
         self.max_hp = 22
         self.attack_bonus = 2
         self.armor_class = 8
-        self.attack_style_defenses = {"slash": "reduced", "stab": "reduced", "smash": "effective"}
         self.base_xp = 100
         self.monster_die_type = 6
         self.num_damage_dice = 2
@@ -2474,7 +2548,6 @@ class Hobgoblin(Monster):
         self.max_hp = 11
         self.attack_bonus = 3
         self.armor_class = 16
-        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.kill_reputation = {"goblins": -1}
         self.base_xp = 100
         self.monster_die_type = 8
@@ -2509,7 +2582,6 @@ class Hobgoblin(Monster):
         self.max_hp = 11
         self.attack_bonus = 3
         self.armor_class = 16
-        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.kill_reputation = {"goblins": -1}
         self.base_xp = 100
         self.monster_die_type = 8
@@ -2635,7 +2707,6 @@ class Skeleton(Monster):
         self.max_hp = 13
         self.attack_bonus = 2
         self.armor_class = 13
-        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.base_xp = 50
         self.monster_die_type = 6
         self.damage_modifier = 2
@@ -2663,7 +2734,6 @@ class SkeletonArcher(Monster):
         self.max_hp = 13
         self.attack_bonus = 2
         self.armor_class = 13
-        self.attack_style_defenses = {"slash": "reduced", "smash": "effective"}
         self.base_xp = 50
         self.monster_die_type = 4
         self.damage_modifier = 2
@@ -2911,7 +2981,6 @@ class GiantSpider(Monster):
         self.max_hp = 26
         self.attack_bonus = 3
         self.armor_class = 14
-        self.attack_style_defenses = {"stab": "effective"}
         self.base_xp = 200
         self.monster_die_type = 8
         self.damage_modifier = 3
@@ -2981,7 +3050,6 @@ class LargeOoze(Monster):
         self.max_hp = 85
         self.attack_bonus = 4
         self.armor_class = 7
-        self.attack_style_defenses = {"slash": "reduced", "stab": "reduced", "smash": "effective"}
         self.base_xp = 1800
         self.monster_die_type = 8
         self.damage_modifier = 6
