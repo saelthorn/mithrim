@@ -484,6 +484,7 @@ class Game:
         self.trader = None
         
         self.entities = []  # Initialize the entities list here
+        self._attack_animations = []
         # Cache consumed by Monster.take_turn()'s target-priority check --
         # see _refresh_owned_blocking_entities_cache(), (re)computed once
         # per player action rather than once per monster.
@@ -9074,6 +9075,16 @@ class Game:
         if not visible_ok:
             self.message_log.add_message(f"You cannot attack {target.name} because it is out of sight!", (255, 0, 0))
             return False
+
+        styles = getattr(weapon, "attack_styles", ())
+        animation_style = attack_style or (styles[0] if styles else "Slash")
+        target_footprint = getattr(target, "footprint_size", 1)
+        if max(
+            0, target.x - self.player.x - target_footprint + 1,
+            self.player.x - target.x, target.y - self.player.y - target_footprint + 1,
+            self.player.y - target.y,
+        ) <= 1:
+            self.start_attack_animation(self.player, target, animation_style.lower())
     
         # Determine the actual d20 roll based on advantage/disadvantage
         roll1 = random.randint(1, 20)
@@ -9874,6 +9885,7 @@ class Game:
             self.render_bloodstains()
             self.render_death_animations()
             self.render_entities()
+            self.render_attack_animations()
             self.weather_system.draw(self.internal_surface, self.camera, self.game_map)
 
             for text_obj in self.floating_texts:
@@ -11230,6 +11242,128 @@ class Game:
                     self.internal_surface.blit(overlay, (px, py))
 
 
+    def start_attack_animation(self, attacker, target, style=None):
+        """Start a brief, cosmetic melee lunge and weapon-trail effect."""
+        if style not in ("slash", "stab", "smash"):
+            weapon = getattr(attacker, "equipped_weapon", None)
+            styles = getattr(weapon, "attack_styles", ())
+            style = styles[0].lower() if styles else None
+        if style not in ("slash", "stab", "smash"):
+            damage_type = getattr(
+                attacker,
+                "damage_type",
+                getattr(getattr(attacker, "companion_class", None), "damage_type", ""),
+            )
+            style = {
+                "piercing": "stab",
+                "bludgeoning": "smash",
+            }.get(damage_type, "slash")
+
+        footprint = getattr(target, "footprint_size", 1)
+        self._attack_animations.append({
+            "attacker": attacker,
+            "start": (attacker.x, attacker.y),
+            "target": (target.x + (footprint - 1) / 2, target.y + (footprint - 1) / 2),
+            "started_at": pygame.time.get_ticks(),
+            "style": style,
+        })
+
+    def _active_attack_animation(self, entity, now):
+        for animation in reversed(self._attack_animations):
+            if animation["attacker"] is entity and now - animation["started_at"] < 240:
+                return animation
+        return None
+
+    def render_attack_animations(self):
+        """Draw short-lived melee trails over the combatants."""
+        now = pygame.time.get_ticks()
+        active = []
+        tile_size = config.TILE_SIZE
+        for animation in self._attack_animations:
+            elapsed = now - animation["started_at"]
+            if elapsed >= 240:
+                continue
+            active.append(animation)
+
+            start_x, start_y = animation["start"]
+            target_x, target_y = animation["target"]
+            if not self.camera.is_in_viewport(start_x, start_y):
+                continue
+            if self.fov.get_visibility_type(start_x, start_y) not in (
+                "player", "torch", "darkvision", "explored"
+            ):
+                continue
+
+            progress = elapsed / 240
+            screen_x, screen_y = self.camera.world_to_screen(start_x, start_y)
+            target_screen_x, target_screen_y = self.camera.world_to_screen(target_x, target_y)
+            origin = (screen_x * tile_size + tile_size / 2, screen_y * tile_size + tile_size / 2)
+            target = (
+                target_screen_x * tile_size + tile_size / 2,
+                target_screen_y * tile_size + tile_size / 2,
+            )
+            dx, dy = target[0] - origin[0], target[1] - origin[1]
+            length = max(1.0, (dx * dx + dy * dy) ** 0.5)
+            direction = (dx / length, dy / length)
+            perpendicular = (-direction[1], direction[0])
+
+            # Ease the attacker forward and back without changing its tile.
+            center = (
+                origin[0] + direction[0] * min(length * 0.72, tile_size * 1.15),
+                origin[1] + direction[1] * min(length * 0.72, tile_size * 1.15),
+            )
+            overlay_size = tile_size * 4
+            overlay = pygame.Surface((overlay_size, overlay_size), pygame.SRCALPHA)
+            center_local = (overlay_size / 2, overlay_size / 2)
+            alpha = int(230 * (1.0 - progress))
+            style = animation["style"]
+
+            def local_point(forward, side):
+                return (
+                    int(center_local[0] + direction[0] * forward + perpendicular[0] * side),
+                    int(center_local[1] + direction[1] * forward + perpendicular[1] * side),
+                )
+
+            if style == "stab":
+                tip = local_point(tile_size * 0.65, 0)
+                base = local_point(-tile_size * 0.65, 0)
+                pygame.draw.line(overlay, (255, 247, 190, alpha), base, tip, 1)
+                pygame.draw.circle(overlay, (255, 255, 235, alpha), tip, 1)
+            elif style == "smash":
+                pygame.draw.circle(
+                    overlay, (255, 185, 90, alpha), center_local, tile_size // 2, 1
+                )
+                for side in (-1, 1):
+                    pygame.draw.line(
+                        overlay, (255, 225, 160, alpha),
+                        center_local, local_point(tile_size * 0.85, side * tile_size * 0.6),
+                        1,
+                    )
+            else:
+                arc_center = center_local
+
+                steps = 400
+                points = []
+                for step in range(steps + 1):
+                    angle = math.radians(-65 + 130 * step / steps)
+
+                    side = math.sin(angle) * tile_size * 0.65
+                    forward = math.cos(angle) * tile_size * 0.32
+
+                    points.append((
+                        round(arc_center[0] + direction[0] * forward + perpendicular[0] * side),
+                        round(arc_center[1] + direction[1] * forward + perpendicular[1] * side),
+                    ))
+
+                pygame.draw.lines(overlay, (245, 250, 255, alpha), False, points, 1)
+
+            self.internal_surface.blit(
+                overlay,
+                (int(center[0] - overlay_size / 2), int(center[1] - overlay_size / 2)),
+            )
+
+        self._attack_animations = active
+
     def render_entities(self, full_redraw=False):
         if not hasattr(self, 'game_map') or self.game_map is None:
             return        
@@ -11254,6 +11388,19 @@ class Game:
                 screen_x_float, screen_y_float = self.camera.world_to_screen(entity.x, entity.y)
                 draw_x = screen_x_float * config.TILE_SIZE
                 draw_y = screen_y_float * config.TILE_SIZE
+                attack_animation = self._active_attack_animation(entity, pygame.time.get_ticks())
+                if attack_animation:
+                    start_x, start_y = attack_animation["start"]
+                    target_x, target_y = attack_animation["target"]
+                    dx, dy = target_x - start_x, target_y - start_y
+                    distance = max(1.0, math.hypot(dx, dy))
+                    progress = min(
+                        1.0,
+                        (pygame.time.get_ticks() - attack_animation["started_at"]) / 240,
+                    )
+                    lunge = math.sin(progress * math.pi) * config.TILE_SIZE * 0.2
+                    draw_x += dx / distance * lunge
+                    draw_y += dy / distance * lunge
     
                 if (0 <= draw_x < config.INTERNAL_GAME_AREA_PIXEL_WIDTH and
                     0 <= draw_y < map_render_height):
@@ -11364,17 +11511,20 @@ class Game:
                     self.add_dirty_rect(draw_x, draw_y, config.TILE_SIZE, config.TILE_SIZE)
         
 
-    def add_death_animation(self, entity, rotation=None):
+    def add_death_animation(self, entity, rotation=None, fade_only=False):
         if getattr(entity, "_death_animation_queued", False):
             return
 
-        if rotation is None:
+        if fade_only:
+            rotation = 0
+        elif rotation is None:
             rotation = random.choice((90, 270))
-        if rotation not in (90, 270):
+        elif rotation not in (90, 270):
             raise ValueError("Death animation rotation must be 90 or 270 degrees.")
 
         entity._death_animation_queued = True
-        entity.death_rotation = rotation
+        if not fade_only:
+            entity.death_rotation = rotation
         tile_size = config.TILE_SIZE * getattr(entity, 'footprint_size', 1)
         flip_x = (
             entity == self.player
@@ -11389,8 +11539,10 @@ class Game:
             "flip_x": flip_x,
             "rotation": rotation,
             "started_at": pygame.time.get_ticks(),
-            "turns_left": 12,
-            "fade_started_at": None,
+            "turns_left": 0 if fade_only else 12,
+            "fade_started_at": pygame.time.get_ticks() if fade_only else None,
+            "fade_duration_ms": 600 if fade_only else 1200,
+            "fade_only": fade_only,
         })
 
     def _tick_death_animations(self):
@@ -11405,7 +11557,6 @@ class Game:
         if not hasattr(self, 'game_map') or self.game_map is None:
             return
 
-        fade_duration_ms = 1200
         now = pygame.time.get_ticks()
         active_animations = []
         visible_types = ('player', 'torch', 'explored', 'darkvision')
@@ -11418,7 +11569,7 @@ class Game:
             fade_started_at = animation["fade_started_at"]
             fade_progress = (
                 0.0 if fade_started_at is None
-                else (now - fade_started_at) / fade_duration_ms
+                else (now - fade_started_at) / animation["fade_duration_ms"]
             )
             if fade_progress >= 1:
                 continue
@@ -11442,8 +11593,11 @@ class Game:
             ):
                 continue
 
-            squish_progress = min(1.0, (now - animation["started_at"]) / 350)
-            vertical_scale = 1.0 - 0.16 * squish_progress
+            if animation["fade_only"]:
+                vertical_scale = 1.0
+            else:
+                squish_progress = min(1.0, (now - animation["started_at"]) / 350)
+                vertical_scale = 1.0 - 0.16 * squish_progress
             alpha = int(255 * (1.0 - fade_progress))
             tile_size = animation["tile_size"]
             color_tint = self._fov_tint(

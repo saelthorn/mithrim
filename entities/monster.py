@@ -1096,6 +1096,8 @@ class Monster:
                 game.message_log.add_message(f"The {self.name} prepares a devastating attack!", (255, 80, 80))
                 return False
 
+        game.start_attack_animation(self, target)
+
         # Restrained targets are easy to hit; frightened attackers are
         # rattled and strike less reliably -- see core/status_effects.py's
         # Restrained/Frightened. Folded into the same advantage/

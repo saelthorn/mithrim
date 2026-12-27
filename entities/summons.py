@@ -76,6 +76,13 @@ class SummonedEntity(NPC):
         # Specific summons (like a combat pet) would have their own logic here.
         pass
 
+    def take_damage(self, amount, game_instance, damage_type=None):
+        if self.alive and self.hp - amount <= 0:
+            add_death_animation = getattr(game_instance, "add_death_animation", None)
+            if add_death_animation:
+                add_death_animation(self, fade_only=True)
+        return super().take_damage(amount, game_instance, damage_type)
+
     def _follow_owner(self, game_map, game_instance, target=None):
         if target is None:
             target = game_instance.get_follow_target(self)
@@ -668,6 +675,7 @@ class Imp(SummonedEntity):
 
     def attack_enemy(self, target, game_instance):
         """Imp attacks an adjacent enemy."""
+        game_instance.start_attack_animation(self, target, "stab")
         import random
         d20_roll = random.randint(1, 20)
         attack_bonus = self.attack_power + self.proficiency_bonus
@@ -859,6 +867,7 @@ class Celestial(SummonedEntity):
 
     def attack_enemy(self, target, game_instance):
         """Celestial Spirit attacks an adjacent enemy."""
+        game_instance.start_attack_animation(self, target, "smash")
         import random
         d20_roll = random.randint(1, 20)
         attack_bonus = self.attack_power + self.proficiency_bonus
@@ -1040,6 +1049,7 @@ class SpiritualWeaponEntity(SummonedEntity):
 
     def attack_enemy(self, target, game_instance):
         """Spiritual Weapon attacks an adjacent enemy."""
+        game_instance.start_attack_animation(self, target, "slash")
         import random
         d20_roll = random.randint(1, 20)
         attack_bonus = self.attack_power + self.proficiency_bonus
@@ -1232,6 +1242,7 @@ class AnimalCompanion(SummonedEntity):
 
     def attack_enemy(self, target, game_instance):
         """The wolf companion bites an adjacent enemy."""
+        game_instance.start_attack_animation(self, target, "stab")
         d20_roll = random.randint(1, 20)
         attack_bonus = self.attack_power + self.proficiency_bonus
         attack_total = d20_roll + attack_bonus

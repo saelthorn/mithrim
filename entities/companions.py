@@ -1941,6 +1941,9 @@ class CombatCompanion(SummonedEntity):
             verb_pool = flavor["ranged_verbs"] if style == "ranged" else flavor["melee_verbs"]
             verb = random.choice(verb_pool)
 
+        if style == "melee":
+            game_instance.start_attack_animation(self, target)
+
         d20_roll = random.randint(1, 20)
         attack_total = d20_roll + attack_bonus
         target_ac = getattr(target, 'armor_class', 10)

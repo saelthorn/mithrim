@@ -2171,7 +2171,7 @@ class Fighter(Player):
         self.inventory.add_item(clone_item(lesser_healing_potion))
         self.inventory.add_item(torch)
 
-        self.equipped_weapon = iron_short_sword
+        self.equipped_weapon = iron_long_sword
         self.equipped_off_hand = round_shield
         self.equipped_helmet = iron_helmet
         self.equipped_armor = chainmail_armor

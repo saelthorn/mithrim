@@ -287,6 +287,9 @@ class TownNPC(NPC):
         was_alive = self.alive
         damage_taken = super().take_damage(amount, game_instance, damage_type=damage_type)
         if was_alive and not self.alive:
+            add_death_animation = getattr(game_instance, "add_death_animation", None)
+            if add_death_animation:
+                add_death_animation(self)
             bloodstain = Bloodstain(self.x, self.y, game_instance)
             game_instance.bloodstains.append(bloodstain)
         return damage_taken
@@ -828,6 +831,8 @@ class TownNPC(NPC):
         expects monster-only fields (num_damage_dice, monster_die_type)
         this NPC doesn't have.
         """
+        game.start_attack_animation(self, target, "slash")
+
         d20_roll = random.randint(1, 20)
         attack_bonus = self.attack_power + self.proficiency_bonus
         attack_total = d20_roll + attack_bonus
