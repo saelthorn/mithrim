@@ -984,6 +984,7 @@ class CombatCompanion(SummonedEntity):
         # revive them (a Cleric's cast_revive(), or their own death
         # saves in _take_downed_turn()) before they're lost for good.
         self.is_downed = False
+        self.death_rotation = None
         self.stabilized = False
         self.death_save_successes = 0
         self.death_save_failures = 0
@@ -2118,7 +2119,10 @@ class CombatCompanion(SummonedEntity):
         """
         if self.is_downed:
             self.hp = 0
-            self.alive = False
+            if game_instance:
+                self.die(game_instance)
+            else:
+                self.alive = False
             return amount
 
         self.hp -= amount
@@ -2138,6 +2142,7 @@ class CombatCompanion(SummonedEntity):
 
     def _go_down(self, game_instance):
         self.is_downed = True
+        self.death_rotation = 270
         self.stabilized = False
         self.death_save_successes = 0
         self.death_save_failures = 0
@@ -2179,10 +2184,10 @@ class CombatCompanion(SummonedEntity):
             )
         elif self.death_save_failures >= 3:
             self.hp = 0
-            self.alive = False
             game_instance.message_log.add_message(
                 f"{self.name} succumbs to their wounds...", (255, 80, 80)
             )
+            self.die(game_instance)
 
     def attempt_revive(self, game_instance):
         """Roll to revive this downed companion; failure is permanent."""
@@ -2617,6 +2622,9 @@ class CombatCompanion(SummonedEntity):
 
     def die(self, game_instance):
         """Handles the companion falling in battle."""
+        add_death_animation = getattr(game_instance, "add_death_animation", None)
+        if add_death_animation:
+            add_death_animation(self, rotation=270)
         self.alive = False
         bloodstain = Bloodstain(self.x, self.y, game_instance)
         game_instance.bloodstains.append(bloodstain)

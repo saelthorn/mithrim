@@ -218,6 +218,7 @@ class Monster:
         self.color = color
         self.alive = True
         self.hp = 10  # Base HP, will be overridden in subclasses
+        self.death_rotation = None
         self.max_hp = 10
         self.attack_bonus = 2  # Base attack bonus, will be overridden in subclasses
         self.armor_class = 11  # Base AC, will be overridden in subclasses
@@ -1431,6 +1432,9 @@ class Monster:
 
     def die(self, game_instance, killer=None):
         """Handle death, drop loot, and return XP value"""
+        add_death_animation = getattr(game_instance, "add_death_animation", None)
+        if add_death_animation:
+            add_death_animation(self)
         bloodstain = Bloodstain(self.x, self.y, game_instance)
         game_instance.bloodstains.append(bloodstain)
 

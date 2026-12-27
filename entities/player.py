@@ -82,6 +82,7 @@ class Player: # This is our base class for playable characters
         self.name = name
         self.color = color
         self.alive = True
+        self.death_rotation = None
         self.blocks_movement = True
         self.facing_right = False  # Default facing left
         self.initiative = 0
@@ -1203,6 +1204,16 @@ class Player: # This is our base class for playable characters
         Handles the player's death.
         Sets alive to False and logs a death message.
         """
+        if game_instance:
+            add_death_animation = getattr(game_instance, "add_death_animation", None)
+            if add_death_animation:
+                add_death_animation(self, rotation=270)
+            if not getattr(self, "_death_bloodstain_added", False):
+                from world.bloodstain import Bloodstain
+                game_instance.bloodstains.append(
+                    Bloodstain(self.x, self.y, game_instance)
+                )
+                self._death_bloodstain_added = True
         self.alive = False
         self.is_dying = False
         self.is_stable = False
@@ -1220,6 +1231,7 @@ class Player: # This is our base class for playable characters
         """Hp just dropped to (or past) 0: fall unconscious and begin
         rolling death saves from a clean slate."""
         self.hp = 0
+        self.death_rotation = 270
         self.is_dying = True
         self.is_stable = False
         self.death_save_successes = 0

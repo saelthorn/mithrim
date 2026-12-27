@@ -586,6 +586,44 @@ def draw_tile(screen_surface, draw_x, draw_y, char, color_tint=None, tile_size=N
     screen_surface.blit(tile_surface, (blit_x, blit_y))
 
 
+def draw_entity_pose(
+    screen_surface,
+    draw_x,
+    draw_y,
+    char,
+    color_tint=None,
+    tile_size=None,
+    flip_x=False,
+    rotation=0,
+    vertical_scale=1.0,
+    alpha=255,
+):
+    effective_tile_size = config.TILE_SIZE if tile_size is None else int(tile_size)
+    tile_surface = get_tile_surface(char, tile_size=effective_tile_size)
+
+    if flip_x:
+        tile_surface = pygame.transform.flip(tile_surface, True, False)
+    if color_tint:
+        tile_surface = tile_surface.copy()
+        tile_surface.fill(color_tint, special_flags=pygame.BLEND_RGBA_MULT)
+    if rotation:
+        tile_surface = pygame.transform.rotate(tile_surface, rotation)
+    if vertical_scale != 1.0:
+        target_height = max(1, int(tile_surface.get_height() * vertical_scale))
+        tile_surface = pygame.transform.scale(
+            tile_surface, (tile_surface.get_width(), target_height)
+        )
+    if alpha < 255:
+        tile_surface = tile_surface.copy()
+        tile_surface.set_alpha(max(0, alpha))
+
+    blit_x = int(draw_x) if hasattr(draw_x, '__float__') else draw_x
+    blit_y = int(draw_y) if hasattr(draw_y, '__float__') else draw_y
+    offset_x = (effective_tile_size - tile_surface.get_width()) // 2
+    offset_y = (effective_tile_size - tile_surface.get_height()) // 2
+    screen_surface.blit(tile_surface, (blit_x + offset_x, blit_y + offset_y))
+
+
 def draw_submerged_tile(screen_surface, draw_x, draw_y, char, color_tint=None, tile_size=None, flip_x=False):
     """
     Draws an entity that is half-submerged in water: the top half shows the

@@ -510,6 +510,7 @@ class Game:
         # take {names} down there" check).
         self.combat_companions = []
         self.bloodstains = []
+        self.death_animations = []
         self.active_fire_tiles = []  # Tracks (x, y) positions of active FireElementalTiles
         # Marks (by id(npc)) which NPCs have already been successfully
         # pickpocketed this session -- see _attempt_pickpocket(), used by
@@ -4778,6 +4779,7 @@ class Game:
         self.current_turn_index = 0
         self.update_fov()
         self.bloodstains.clear()
+        self.death_animations.clear()
 
         self.message_log.add_message("=== THE OVERWORLD ===", (240, 240, 240))
         self.message_log.add_message("Walk onto a dungeon entrance to descend, or off the map's edge to keep exploring.", (150, 150, 255))
@@ -5279,6 +5281,7 @@ class Game:
 
         self.update_fov()
         self.bloodstains.clear()
+        self.death_animations.clear()
         self.floating_texts.clear()
 
         self.message_log.add_message(f"=== RETURNED TO DUNGEON LEVEL {level_number} ===", (0, 255, 255))
@@ -5728,6 +5731,7 @@ class Game:
         self.update_fov()
         
         self.bloodstains.clear()
+        self.death_animations.clear()
         self.floating_texts.clear()  
 
         self.message_log.add_message(f"=== ENTERED DUNGEON LEVEL {level_number} ===", (0, 255, 255))        
@@ -6084,6 +6088,8 @@ class Game:
             self.floating_texts.clear()
         if hasattr(self, "bloodstains"):
             self.bloodstains.clear()
+        if hasattr(self, "death_animations"):
+            self.death_animations.clear()
 
         if direction == 'down':
             source_level = self.current_level
@@ -6507,6 +6513,7 @@ class Game:
 
         # If it's the player's turn, reset their action flag and update FOV
         if current == self.player:
+            self._tick_death_animations()
             self.update_fov()
             self.player_has_acted = False  # This is correctly reset for player's turn
             self.player_bonus_action_used = False  # Reset bonus action availability on a new player turn
@@ -9862,6 +9869,7 @@ class Game:
             self.render_tile_highlights()
             self.render_bloodstains()
             self.render_entities()
+            self.render_death_animations()
             self.weather_system.draw(self.internal_surface, self.camera, self.game_map)
 
             for text_obj in self.floating_texts:
@@ -11266,7 +11274,23 @@ class Game:
                         or (hasattr(entity, 'can_swim') and entity.can_swim)
                     ) and is_water_tile(entity_tile)
     
-                    if is_submerged:
+                    is_downed = (
+                        getattr(entity, 'is_dying', False)
+                        or getattr(entity, 'is_stable', False)
+                        or getattr(entity, 'is_downed', False)
+                    )
+                    if is_downed:
+                        graphics.draw_entity_pose(
+                            self.internal_surface,
+                            draw_x,
+                            draw_y,
+                            entity.char,
+                            color_tint=entity_color_tint,
+                            tile_size=tile_size_override,
+                            flip_x=flip_x,
+                            rotation=getattr(entity, 'death_rotation', None) or 270,
+                        )
+                    elif is_submerged:
                         # Composited top-half-sprite + bottom-half-ripple surface is
                         # cached by graphics.draw_submerged_tile(), so this no longer
                         # rebuilds the sprite (copy/flip/tint/scale) every frame.
@@ -11327,6 +11351,100 @@ class Game:
     
                     self.add_dirty_rect(draw_x, draw_y, config.TILE_SIZE, config.TILE_SIZE)
         
+
+    def add_death_animation(self, entity, rotation=None):
+        if any(animation["entity"] is entity for animation in self.death_animations):
+            return
+
+        if rotation is None:
+            rotation = random.choice((90, 270))
+        if rotation not in (90, 270):
+            raise ValueError("Death animation rotation must be 90 or 270 degrees.")
+
+        entity.death_rotation = rotation
+        self.death_animations.append({
+            "entity": entity,
+            "rotation": rotation,
+            "started_at": pygame.time.get_ticks(),
+            "turns_left": 12,
+            "fade_started_at": None,
+        })
+
+    def _tick_death_animations(self):
+        for animation in self.death_animations:
+            if animation["turns_left"] <= 0:
+                continue
+            animation["turns_left"] -= 1
+            if animation["turns_left"] == 0:
+                animation["fade_started_at"] = pygame.time.get_ticks()
+
+    def render_death_animations(self):
+        if not hasattr(self, 'game_map') or self.game_map is None:
+            return
+
+        fade_duration_ms = 1200
+        now = pygame.time.get_ticks()
+        active_animations = []
+        visible_types = ('player', 'torch', 'explored', 'darkvision')
+        has_torchlight = any(
+            effect.name == "Torchlight"
+            for effect in self.player.active_status_effects
+        )
+
+        for animation in self.death_animations:
+            fade_started_at = animation["fade_started_at"]
+            fade_progress = (
+                0.0 if fade_started_at is None
+                else (now - fade_started_at) / fade_duration_ms
+            )
+            if fade_progress >= 1:
+                continue
+
+            entity = animation["entity"]
+            active_animations.append(animation)
+            if not self.camera.is_in_viewport(entity.x, entity.y):
+                continue
+
+            visibility_type = self.fov.get_visibility_type(entity.x, entity.y)
+            if visibility_type not in visible_types:
+                continue
+
+            screen_x, screen_y = self.camera.world_to_screen(entity.x, entity.y)
+            draw_x = screen_x * config.TILE_SIZE
+            draw_y = screen_y * config.TILE_SIZE
+            if not (
+                0 <= draw_x < config.INTERNAL_GAME_AREA_PIXEL_WIDTH
+                and 0 <= draw_y < config.INTERNAL_GAME_AREA_PIXEL_HEIGHT
+            ):
+                continue
+
+            squish_progress = min(1.0, (now - animation["started_at"]) / 350)
+            vertical_scale = 1.0 - 0.16 * squish_progress
+            alpha = int(255 * (1.0 - fade_progress))
+            tile_size = config.TILE_SIZE * getattr(entity, 'footprint_size', 1)
+            color_tint = self._fov_tint(
+                visibility_type, has_torchlight, self._ambient_light_tint()
+            )
+            flip_x = (
+                entity == self.player
+                or isinstance(entity, (EscortCompanion, CombatCompanion))
+            ) and not self.player.facing_right
+            graphics.draw_entity_pose(
+                self.internal_surface,
+                draw_x,
+                draw_y,
+                entity.char,
+                color_tint=color_tint,
+                tile_size=tile_size if tile_size != config.TILE_SIZE else None,
+                flip_x=flip_x,
+                rotation=animation["rotation"],
+                vertical_scale=vertical_scale,
+                alpha=alpha,
+            )
+            self.add_dirty_rect(draw_x, draw_y, tile_size, tile_size)
+
+        self.death_animations = active_animations
+
 
     def render_bloodstains(self):
         """Renders bloodstains on the map."""
