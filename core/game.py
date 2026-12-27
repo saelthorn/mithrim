@@ -11315,30 +11315,38 @@ class Game:
             overlay_size = tile_size * 4
             overlay = pygame.Surface((overlay_size, overlay_size), pygame.SRCALPHA)
             center_local = (overlay_size / 2, overlay_size / 2)
-            alpha = int(230 * (1.0 - progress))
+            alpha = int(120 * (1.0 - progress))
             style = animation["style"]
 
-            def local_point(forward, side):
+            def point(forward, side=0):
                 return (
-                    int(center_local[0] + direction[0] * forward + perpendicular[0] * side),
-                    int(center_local[1] + direction[1] * forward + perpendicular[1] * side),
+                    round(center_local[0] + (direction[0] * forward + perpendicular[0] * side) * tile_size),
+                    round(center_local[1] + (direction[1] * forward + perpendicular[1] * side) * tile_size),
                 )
 
             if style == "stab":
-                tip = local_point(tile_size * 0.65, 0)
-                base = local_point(-tile_size * 0.65, 0)
-                pygame.draw.line(overlay, (255, 247, 190, alpha), base, tip, 1)
-                pygame.draw.circle(overlay, (255, 255, 235, alpha), tip, 1)
-            elif style == "smash":
-                pygame.draw.circle(
-                    overlay, (255, 185, 90, alpha), center_local, tile_size // 2, 1
+                pygame.draw.lines(
+                    overlay, (255, 247, 190, alpha), False,
+                    [point(-0.08, 0.18), point(0.75), point(-0.08, -0.18)], 2,
                 )
-                for side in (-1, 1):
-                    pygame.draw.line(
-                        overlay, (255, 225, 160, alpha),
-                        center_local, local_point(tile_size * 0.85, side * tile_size * 0.6),
-                        1,
-                    )
+            elif style == "smash":
+                spikes = []
+                for i in range(16):
+                    angle = math.tau * i / 16
+                    radius = tile_size * (0.6 if i % 2 == 0 else 0.4)
+                    spikes.append((
+                        round(center_local[0] + math.cos(angle) * radius),
+                        round(center_local[1] + math.sin(angle) * radius),
+                    ))
+                pygame.draw.polygon(overlay, (255, 185, 90, alpha), spikes, 1)
+
+                steps = 12
+                points = []
+                for step in range(steps + 1):
+                    angle = math.radians(-65 + 130 * step / steps)
+                    points.append(point(0.9 - math.cos(angle) * 0.6, math.sin(angle) * 0.65))
+
+                pygame.draw.lines(overlay, (255, 225, 160, alpha), False, points, 2)
             else:
                 arc_center = center_local
 
