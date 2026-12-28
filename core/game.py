@@ -309,6 +309,7 @@ from core.fov import FOV
 from core.ui_sidebar import draw_sidebar, handle_attack_style_click
 from core.debug_menu import DebugMenu
 from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
+from core import ui_screens
 from world.map import GameMap
 from world.dungeon_generator import generate_dungeon, room_interior_area
 from world.dungeon_themes import THEMES, theme_for_entrance
@@ -4327,16 +4328,68 @@ class Game:
         idx = max(0, min(self.selected_lineage_index, len(lineages) - 1))
         return lineages[idx]
 
+    def _set_creation_option(self, section, index):
+        self.creation_focus = section
+        if section == 0:
+            if index != self.selected_group_index:
+                self.selected_group_index = index
+                self.selected_lineage_index = 0
+        elif section == 1:
+            self.selected_lineage_index = index
+        else:
+            self.selected_class_index = index
+
+    def _reset_creation_choices(self):
+        self.creation_focus = 0
+        self.selected_group_index = 0
+        self.selected_lineage_index = 0
+        self.selected_class_index = 0
+
+    def _confirm_character_creation(self):
+        self.selected_race_index = self.available_races.index(self._selected_lineage())
+        self.finalize_character_creation()
+
+    def _handle_creation_key(self, key):
+        counts = (len(self.race_groups),
+                  len(self._lineages_for_group(self.selected_group_index)),
+                  len(self.available_classes))
+        current = (self.selected_group_index, self.selected_lineage_index, self.selected_class_index)
+        focus = self.creation_focus
+        if key in (pygame.K_UP, pygame.K_w):
+            self.creation_focus = (focus - 1) % 3
+        elif key in (pygame.K_DOWN, pygame.K_s):
+            self.creation_focus = (focus + 1) % 3
+        elif key in (pygame.K_LEFT, pygame.K_a):
+            self._set_creation_option(focus, (current[focus] - 1) % counts[focus])
+        elif key in (pygame.K_RIGHT, pygame.K_d):
+            self._set_creation_option(focus, (current[focus] + 1) % counts[focus])
+        elif key == pygame.K_ESCAPE:
+            self._reset_creation_choices()
+        elif key == pygame.K_RETURN:
+            self._confirm_character_creation()
+
+    def _handle_creation_click(self, pos):
+        scale, (ox, oy) = getattr(self, "creation_view", (1, (0, 0)))
+        point = ((pos[0] - ox) / scale, (pos[1] - oy) / scale)
+        for rect, action, index in getattr(self, "creation_hitboxes", []):
+            if rect.collidepoint(point):
+                if action == "confirm":
+                    self._confirm_character_creation()
+                elif action == "cancel":
+                    self._reset_creation_choices()
+                else:
+                    self._set_creation_option(action, index)
+                return
+
     def start_character_creation(self):
         self.game_state             = GameState.CHARACTER_CREATION
-        self.selected_group_index   = 0
-        self.selected_lineage_index = 0
+        self._reset_creation_choices()
         # Keep available_races / selected_race_index in sync for finalize
         self.available_races     = [r for _, _, rs in self.race_groups for r in rs]
         self.selected_race_index = 0
         self.message_log.add_message("─── CHARACTER CREATION ───", (240, 240, 240))
         self.message_log.add_message(
-            "Choose your Race & Lineage, then press Enter.", (200, 200, 255)
+            "Choose your Race, Lineage and Class, then press Enter.", (200, 200, 255)
         )
 
     def finalize_race_selection(self):
@@ -6942,6 +6995,14 @@ class Game:
                 self.handle_interaction_targeting_input(event.key)
                 return True
 
+            if (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and event.button == 1
+                and self.game_state == GameState.CHARACTER_CREATION
+            ):
+                self._handle_creation_click(event.pos)
+                return True
+
             # NEW: Handle mouse wheel scrolling for message log and game zoom
             if event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
                 if event.type == pygame.MOUSEBUTTONDOWN:
@@ -7512,28 +7573,9 @@ class Game:
 
                 # ── Race / Lineage selection ──────────────────────────────
                 if self.game_state == GameState.CHARACTER_CREATION:
-                    group_lineages = self._lineages_for_group(self.selected_group_index)
-                    max_group     = len(self.race_groups) - 1
-                    max_lineage   = len(group_lineages) - 1
- 
-                    if event.key in (pygame.K_UP, pygame.K_w):
-                        # Navigate groups upward
-                        self.selected_group_index   = (self.selected_group_index - 1) % (max_group + 1)
-                        self.selected_lineage_index = 0
-                    elif event.key in (pygame.K_DOWN, pygame.K_s):
-                        # Navigate groups downward
-                        self.selected_group_index   = (self.selected_group_index + 1) % (max_group + 1)
-                        self.selected_lineage_index = 0
-                    elif event.key in (pygame.K_LEFT, pygame.K_a):
-                        # Cycle lineages within the group
-                        self.selected_lineage_index = (self.selected_lineage_index - 1) % (max_lineage + 1)
-                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
-                        # Cycle lineages within the group
-                        self.selected_lineage_index = (self.selected_lineage_index + 1) % (max_lineage + 1)
-                    elif event.key == pygame.K_RETURN:
-                        self.finalize_race_selection()
-                        return True
- 
+                    self._handle_creation_key(event.key)
+                    return True
+
                 # ── Class selection ────────────────────────────────────────
                 if self.game_state == GameState.CLASS_SELECTION:
                     if event.key in (pygame.K_UP, pygame.K_w):
@@ -11711,233 +11753,7 @@ class Game:
 
    
     def render_character_creation_screen(self):
-        surf = self.screen
-        SW, SH = surf.get_width(), surf.get_height()
- 
-        # ── Palette ───────────────────────────────────────────────────────
-        BG      = (10,   8,  10)
-        PANEL   = (18,  14,  18)
-        BORDER  = (52,  42,  46)
-        GOLD    = (164, 124,  52)
-        ACCENT  = (96,  38,  38)
-        DIM     = (112, 102,  96)
-        NORMAL  = (188, 178, 168)
-        BRIGHT  = (232, 224, 210)
-        GREEN   = (74,  122,  76)
-        CYAN    = (72,  132, 136)
-        RED     = (148,  42,  42)
- 
-        def ff(sz, bold=False):
-            try:    return pygame.font.SysFont("consolas", sz, bold=bold)
-            except: return pygame.font.Font(None, sz + 2)
- 
-        fTitle = ff(22, bold=True)
-        fSec   = ff(18, bold=True)
-        fN     = ff(16)
-        fSm    = ff(14)
- 
-        surf.fill(BG)
- 
-        # Outer panel
-        PAD   = 20
-        panel = pygame.Rect(PAD, PAD, SW - PAD * 2, SH - PAD * 2)
-        pygame.draw.rect(surf, PANEL, panel, border_radius=8)
-        pygame.draw.rect(surf, BORDER, panel, 1, border_radius=8)
- 
-        # Title bar
-        title_bar = pygame.Rect(PAD, PAD, SW - PAD * 2, 42)
-        pygame.draw.rect(surf, (22, 18, 28), title_bar, border_radius=8)
-        pygame.draw.rect(surf, ACCENT, title_bar, 1, border_radius=8)
-        ts = fTitle.render("CHOOSE YOUR RACE & LINEAGE", True, GOLD)
-        surf.blit(ts, (SW // 2 - ts.get_width() // 2, PAD + 10))
- 
-        content_y = PAD + 52
-        content_h = SH - content_y - PAD - 36
- 
-        # Three equal columns
-        COL_PAD = 10
-        col_w   = (SW - PAD * 2 - COL_PAD * 4) // 3
-        col1_x  = PAD + COL_PAD                    # race groups
-        col2_x  = col1_x + col_w + COL_PAD         # lineages + preview
-        col3_x  = col2_x + col_w + COL_PAD         # lineage details
- 
-        for cx in (col1_x, col2_x, col3_x):
-            r = pygame.Rect(cx - 4, content_y, col_w + 8, content_h)
-            pygame.draw.rect(surf, (20, 18, 26), r, border_radius=6)
-            pygame.draw.rect(surf, BORDER, r, 1, border_radius=6)
- 
-        # Current selections
-        sel_group   = self.selected_group_index
-        sel_lineage = self.selected_lineage_index
-        group_label, group_color, lineages = self.race_groups[sel_group]
-        sel_lineage = max(0, min(sel_lineage, len(lineages) - 1))
-        selected_race = lineages[sel_lineage]
- 
-        selected_class_cls = self.available_classes[self.selected_class_index]
-        class_str  = selected_class_cls.__name__
-        race_key   = selected_race.name
-        player_char, player_color = self.race_class_visuals.get(
-            (race_key, class_str), ('@', (200, 200, 200))
-        )
- 
-        # ── COLUMN 1 : Race Groups ────────────────────────────────────────
-        y1 = content_y + 10
-        pygame.draw.rect(surf, ACCENT, (col1_x, y1 + 2, 3, fSec.get_linesize() - 2))
-        surf.blit(fSec.render("RACES", True, BRIGHT), (col1_x + 8, y1))
-        pygame.draw.line(surf, BORDER,
-                         (col1_x, y1 + fSec.get_linesize() + 3),
-                         (col1_x + col_w, y1 + fSec.get_linesize() + 3), 1)
-        y1 += fSec.get_linesize() + 10
- 
-        for gi, (glabel, gcolor, glineages) in enumerate(self.race_groups):
-            sel    = (gi == sel_group)
-            row_h  = fN.get_linesize() + 10
-            row_r  = pygame.Rect(col1_x - 2, y1, col_w + 4, row_h)
-            if sel:
-                pygame.draw.rect(surf, (28, 38, 55), row_r, border_radius=4)
-                pygame.draw.rect(surf, ACCENT, row_r, 1, border_radius=4)
-                pygame.draw.rect(surf, gcolor, (col1_x - 2, y1 + 4, 3, row_h - 8))
- 
-            label_color = gcolor if sel else NORMAL
-            ns = fN.render(glabel, True, label_color)
-            surf.blit(ns, (col1_x + 10, y1 + row_h // 2 - ns.get_height() // 2))
- 
-            # Sub-count badge
-            badge = fSm.render(f"×{len(glineages)}", True, DIM)
-            surf.blit(badge, (col1_x + col_w - badge.get_width() - 6,
-                              y1 + row_h // 2 - badge.get_height() // 2))
-            y1 += row_h + 4
- 
-        # Lineage picker hint inside col 1 footer
-        hint = fSm.render("◄ ► cycle lineage", True, DIM)
-        surf.blit(hint, (col1_x + col_w // 2 - hint.get_width() // 2,
-                         content_y + content_h - fSm.get_linesize() - 8))
- 
-        # ── COLUMN 2 : Lineage list  +  avatar preview ────────────────────
-        cx2 = col2_x + col_w // 2
-        y2  = content_y + 10
- 
-        # Section header
-        pygame.draw.rect(surf, ACCENT, (col2_x, y2 + 2, 3, fSec.get_linesize() - 2))
-        surf.blit(fSec.render(group_label.upper() + " LINEAGES", True, BRIGHT),
-                  (col2_x + 8, y2))
-        pygame.draw.line(surf, BORDER,
-                         (col2_x, y2 + fSec.get_linesize() + 3),
-                         (col2_x + col_w, y2 + fSec.get_linesize() + 3), 1)
-        y2 += fSec.get_linesize() + 10
- 
-        for li, lineage in enumerate(lineages):
-            sel    = (li == sel_lineage)
-            row_h  = fN.get_linesize() + 10
-            row_r  = pygame.Rect(col2_x - 2, y2, col_w + 4, row_h)
-            if sel:
-                pygame.draw.rect(surf, (28, 38, 55), row_r, border_radius=4)
-                pygame.draw.rect(surf, ACCENT, row_r, 1, border_radius=4)
-                pygame.draw.rect(surf, group_color,
-                                 (col2_x - 2, y2 + 4, 3, row_h - 8))
- 
-            lname  = lineage.name
-            lcolor = group_color if sel else NORMAL
-            ns = fN.render(lname, True, lcolor)
-            surf.blit(ns, (col2_x + 10, y2 + row_h // 2 - ns.get_height() // 2))
- 
-            # Darkvision badge
-            if lineage.darkvision_radius > 0:
-                dv = fSm.render(f"DV {lineage.darkvision_radius}", True, CYAN)
-                surf.blit(dv, (col2_x + col_w - dv.get_width() - 6,
-                               y2 + row_h // 2 - dv.get_height() // 2))
-            y2 += row_h + 4
- 
-        # Avatar preview (centred in remaining column 2 space)
-        AVATAR = 72
-        try:
-            base   = graphics.get_tile_surface(player_char)
-            avatar = pygame.transform.scale(base, (AVATAR, AVATAR)) if base else None
-        except Exception:
-            avatar = None
- 
-        av_y = content_y + content_h - AVATAR - 40
-        av_x = cx2 - AVATAR // 2
-        r2, g2, b2 = player_color
- 
-        glow_s = pygame.Surface((AVATAR + 16, AVATAR + 16), pygame.SRCALPHA)
-        pygame.draw.rect(glow_s, (r2, g2, b2, 40),  (0, 0, AVATAR+16, AVATAR+16), border_radius=10)
-        pygame.draw.rect(glow_s, (r2, g2, b2, 100), (0, 0, AVATAR+16, AVATAR+16), 2, border_radius=10)
-        surf.blit(glow_s, (av_x - 8, av_y - 8))
-        if avatar:
-            surf.blit(avatar, (av_x, av_y))
-        else:
-            pygame.draw.rect(surf, player_color, (av_x, av_y, AVATAR, AVATAR), border_radius=6)
-        pygame.draw.rect(surf, BORDER, (av_x - 3, av_y - 3, AVATAR + 6, AVATAR + 6), 1, border_radius=7)
- 
-        lbl = fSm.render(f"{selected_race.name}  ·  {class_str}", True, player_color)
-        surf.blit(lbl, (cx2 - lbl.get_width() // 2, av_y + AVATAR + 6))
- 
-        # ── COLUMN 3 : Selected lineage details ───────────────────────────
-        y3 = content_y + 10
- 
-        def hdr3(label, yy):
-            pygame.draw.rect(surf, ACCENT, (col3_x, yy + 2, 3, fSec.get_linesize() - 2))
-            surf.blit(fSec.render(label, True, BRIGHT), (col3_x + 8, yy))
-            pygame.draw.line(surf, BORDER,
-                             (col3_x, yy + fSec.get_linesize() + 3),
-                             (col3_x + col_w, yy + fSec.get_linesize() + 3), 1)
-            return yy + fSec.get_linesize() + 10
- 
-        def wrap3(text, color, yy):
-            words = text.split()
-            lines, cur = [], []
-            for w in words:
-                test = " ".join(cur + [w])
-                if fSm.size(test)[0] <= col_w - 8:
-                    cur.append(w)
-                else:
-                    if cur: lines.append(" ".join(cur))
-                    cur = [w]
-            if cur: lines.append(" ".join(cur))
-            for line in lines:
-                surf.blit(fSm.render(line, True, color), (col3_x + 4, yy))
-                yy += fSm.get_linesize() + 2
-            return yy + 4
- 
-        def trait_row(label, value, color, yy):
-            surf.blit(fSm.render(label, True, DIM), (col3_x + 4, yy))
-            vs = fSm.render(str(value), True, color)
-            surf.blit(vs, (col3_x + col_w - vs.get_width() - 4, yy))
-            pygame.draw.line(surf, BORDER,
-                             (col3_x + 4,           yy + fSm.get_linesize() + 2),
-                             (col3_x + col_w - 4,   yy + fSm.get_linesize() + 2), 1)
-            return yy + fSm.get_linesize() + 6
- 
-        y3 = hdr3(f"{selected_race.name.upper()}  DETAILS", y3)
-        y3 = wrap3(selected_race.description, NORMAL, y3)
-        y3 += 6
-        y3 = hdr3("TRAITS", y3)
- 
-        if selected_race.darkvision_radius > 0:
-            label = "Superior Darkvision" if selected_race.darkvision_radius >= 12 else "Darkvision"
-            y3 = trait_row(label, f"{selected_race.darkvision_radius} tiles", CYAN, y3)
-        if selected_race.damage_resistances:
-            y3 = trait_row("Resistances", ", ".join(selected_race.damage_resistances), GREEN, y3)
-        if selected_race.skill_proficiencies:
-            y3 = trait_row("Skill Prof.", ", ".join(selected_race.skill_proficiencies), NORMAL, y3)
-        if selected_race.weapon_proficiencies:
-            y3 = trait_row("Weapon Prof.", ", ".join(selected_race.weapon_proficiencies), NORMAL, y3)
-        if selected_race.armor_proficiencies:
-            y3 = trait_row("Armor Prof.", ", ".join(selected_race.armor_proficiencies), NORMAL, y3)
- 
-        if not any([selected_race.darkvision_radius, selected_race.damage_resistances,
-                    selected_race.skill_proficiencies, selected_race.weapon_proficiencies,
-                    selected_race.armor_proficiencies]):
-            surf.blit(fSm.render("No special traits.", True, DIM), (col3_x + 4, y3))
- 
-        # ── Instructions bar ──────────────────────────────────────────────
-        iy   = SH - PAD - fSm.get_linesize() - 8
-        inst = fSm.render(
-            "W/S  select race group     ◄/►  cycle lineage     Enter  confirm",
-            True, DIM
-        )
-        surf.blit(inst, (SW // 2 - inst.get_width() // 2, iy))
+        ui_screens.render_character_creation_screen(self)
 
 
     def _draw_wrapped_and_update_y_menu(self, surface, font, text, color, x, y_start, max_width):

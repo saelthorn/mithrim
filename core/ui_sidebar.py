@@ -1,5 +1,6 @@
 import pygame
 import config
+from core.ui_screens import _cc_frame, _cc_heading
 
 
 # ── Palette ────────────────────────────────────────────────────────────────
@@ -49,13 +50,8 @@ def _txt_centered(surface, font, text, color, cx, y):
 
 def _section_header(surface, font, label: str, x: int, y: int, width: int) -> int:
     """Draws a section label with a left accent bar. Returns new y."""
-    bar_h = font.get_linesize()
-    # left accent bar
-    pygame.draw.rect(surface, _ACCENT, (x, y + 2, 3, bar_h - 2))
-    _txt(surface, font, label, _TEXT_BRIGHT, x + 8, y)
-    # full-width underline
-    pygame.draw.line(surface, _BORDER, (x, y + bar_h + 2), (x + width, y + bar_h + 2), 1)
-    return y + bar_h + 7
+    _cc_heading(surface, label, x, y, width, font)
+    return y + font.get_linesize() + 7
 
 
 def _fill_bar(surface, x: int, y: int, w: int, h: int,
@@ -209,10 +205,7 @@ def draw_sidebar(game) -> None:
     panel_rect = pygame.Rect(config.GAME_AREA_WIDTH, 0,
                              config_panel_w(game), config.SCREEN_HEIGHT)
     pygame.draw.rect(screen, _BG, panel_rect)
-    # left border line
-    pygame.draw.line(screen, _BORDER,
-                     (config.GAME_AREA_WIDTH, 0),
-                     (config.GAME_AREA_WIDTH, config.SCREEN_HEIGHT), 1)
+    _cc_frame(screen, panel_rect.inflate(-10, -10), fill=None, inner=False)
 
     # ── Fonts (built fresh; cheap because SysFont caches) ─────────────
     fH  = _font(18, bold=True)   # section header

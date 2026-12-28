@@ -83,11 +83,8 @@ def _blit_wrap(surf, font, text, color, x, y, max_w):
     return y
 
 def _section_label(surf, font, label, x, y, w):
-    h = font.get_linesize()
-    pygame.draw.rect(surf, _ACCENT, (x, y + 2, 3, h - 2))
-    _blit(surf, font, label, _TEXT_BRIGHT, x + 8, y)
-    pygame.draw.line(surf, _BORDER, (x, y + h + 3), (x + w, y + h + 3), 1)
-    return y + h + 9
+    _cc_heading(surf, label, x, y, w, font)
+    return y + font.get_linesize() + 9
 
 def _save_row(surf, font, label, bonus, proficient, x, y, w):
     dot_color = _GREEN if proficient else _TEXT_DIM
@@ -101,7 +98,7 @@ def _save_row(surf, font, label, bonus, proficient, x, y, w):
 def _stat_box(surf, font_big, font_small, label, score, modifier, x, y, size=52):
     pygame.draw.rect(surf, _BG_PANEL, (x, y, size, size), border_radius=4)
     pygame.draw.rect(surf, _BORDER_LT, (x, y, size, size), 1, border_radius=4)
-    circ_r  = 11
+    circ_r  = max(11, size // 6)
     circ_cx = x + size // 2
     circ_cy = y + size - circ_r - 2
     pygame.draw.circle(surf, _BG, (circ_cx, circ_cy), circ_r)
@@ -110,7 +107,7 @@ def _stat_box(surf, font_big, font_small, label, score, modifier, x, y, size=52)
     ms = font_small.render(mod_str, True, _TEXT_BRIGHT)
     surf.blit(ms, (circ_cx - ms.get_width() // 2, circ_cy - ms.get_height() // 2))
     ss = font_big.render(str(score), True, _TEXT_BRIGHT)
-    surf.blit(ss, (circ_cx - ss.get_width() // 2, y + 8))
+    surf.blit(ss, (circ_cx - ss.get_width() // 2, y + max(8, size // 7)))
     ls = font_small.render(label, True, _TEXT_DIM)
     surf.blit(ls, (circ_cx - ls.get_width() // 2, y + size + 2))
 
@@ -276,7 +273,7 @@ def _draw_equip_slot(surf, item, label, x, y, size=SLOT_SIZE, font_label=None):
 
 
 # ── Detail card (right column) ────────────────────────────────────────────────
-def _draw_detail_card(surf, item, x, y, w, h):
+def _draw_detail_card(surf, item, x, y, w, h, max_sprite=160):
     fSec  = _f(16, bold=True)
     fInfo = _f(14)
     fSm   = _f(12)
@@ -295,7 +292,7 @@ def _draw_detail_card(surf, item, x, y, w, h):
         return
 
     # large sprite
-    SPRITE_BIG = min(72, w - pad * 2)
+    SPRITE_BIG = min(max_sprite, w - pad * 2, h // 3)
     sprite = _get_sprite(item.char, SPRITE_BIG)
     # tint with item color
     tinted = sprite.copy()
@@ -344,9 +341,34 @@ def _draw_detail_card(surf, item, x, y, w, h):
 # ═══════════════════════════════════════════════════════════════════════════════
 # INVENTORY SCREEN
 # ═══════════════════════════════════════════════════════════════════════════════
+INVENTORY_SCALE = 0.88
+
+
+def _titled_window(game, label):
+    """Draws the banner and returns the scaled-down body area below it."""
+    screen = game.inventory_ui_surface
+    screen.fill((9, 7, 10))
+    SW, SH = screen.get_size()
+    area = pygame.Rect(0, 0, int(SW * INVENTORY_SCALE), int(SH * INVENTORY_SCALE))
+    area.center = (SW // 2, SH // 2)
+
+    title = pygame.Rect(0, area.y, 300, 40)
+    title.centerx = area.centerx
+    _cc_frame(screen, title)
+    _blit_center(screen, _f(22, True), label, CC_GOLD, title.centerx, title.y + 10)
+
+    return pygame.Rect(area.x, area.y + 44, area.w, area.h - 44)
+
+
 def render_inventory_screen(game):
-    surf = game.inventory_ui_surface
-    surf.fill((0, 0, 0, 0))
+    body = _titled_window(game, "INVENTORY")
+    _draw_inventory_body(game, game.inventory_ui_surface.subsurface(body))
+
+    for rect in (*game._inventory_slot_rects.values(), *game._equip_slot_rects.values()):
+        rect.move_ip(body.topleft)
+
+
+def _draw_inventory_body(game, surf):
     player  = game.player
     SW = surf.get_width()
     SH = surf.get_height()
@@ -374,12 +396,11 @@ def render_inventory_screen(game):
     # panel backgrounds
     for px2, pw in ((grid_x, GRID_W), (doll_x, DOLL_W), (detail_x, DETAIL_W)):
         r = pygame.Rect(px2, PAD, pw, SH - PAD * 2)
-        pygame.draw.rect(surf, _BG_PANEL, r, border_radius=6)
-        pygame.draw.rect(surf, _BORDER,   r, 1, border_radius=6)
+        _cc_frame(surf, r)
 
     # ── LEFT: inventory grid ─────────────────────────────────────────────
     y = PAD + 10
-    _blit(surf, fHdr, "INVENTORY", _TEXT_BRIGHT, grid_x + 8, y)
+    _blit(surf, fHdr, "BACKPACK", _TEXT_BRIGHT, grid_x + 8, y)
     cap_s = fSm.render(f"{len(player.inventory.items)}/{player.inventory.capacity}", True, _GOLD)
     surf.blit(cap_s, (grid_x + GRID_W - cap_s.get_width() - 8, y + 2))
     y += fHdr.get_linesize() + 6
@@ -394,9 +415,11 @@ def render_inventory_screen(game):
     grid_inner_w = GRID_W - PAD * 2
     cols         = COLS
     slot_size    = (grid_inner_w - SLOT_GAP * (cols - 1)) // cols
+    rows         = -(-player.inventory.capacity // cols)
+    slot_size    = min(slot_size, (SH - y - PAD - 72) // rows - SLOT_GAP)
     slot_size    = max(32, slot_size)  # never smaller than 32px
     cell         = slot_size + SLOT_GAP
-    gx0          = grid_x + PAD
+    gx0          = grid_x + (GRID_W - cols * cell + SLOT_GAP) // 2
 
     for i in range(player.inventory.capacity):
         item = items[i] if i < len(items) else None
@@ -484,21 +507,10 @@ def render_inventory_screen(game):
 
     # Quick stats block
     qs_y = row3_y + EQ + fXs.get_linesize() * 2
-    hp_pct = player.hp / player.max_hp if player.max_hp else 0
-    hp_col = _RED if hp_pct < 0.33 else _GOLD if hp_pct < 0.66 else _GREEN
     bar_w  = DOLL_W - PAD * 4
-    bar_h  = 14
     bx     = doll_x + PAD * 2
-    pygame.draw.rect(surf, (30, 30, 40), (bx, qs_y, bar_w, bar_h), border_radius=3)
-    fw = max(0, int(bar_w * hp_pct))
-    if fw: pygame.draw.rect(surf, hp_col, (bx, qs_y, fw, bar_h), border_radius=3)
-    pygame.draw.rect(surf, _BORDER_LT, (bx, qs_y, bar_w, bar_h), 1, border_radius=3)
-    hp_lbl = fXs.render(f"HP  {player.hp}/{player.max_hp}", True, _TEXT_BRIGHT)
-    surf.blit(hp_lbl, (bx + bar_w // 2 - hp_lbl.get_width() // 2,
-                       qs_y + bar_h // 2 - hp_lbl.get_height() // 2))
-    qs_y += bar_h + 12
-
     for label, val, col in [
+        ("HP",       f"{player.hp}/{player.max_hp}", _TEXT_NORMAL),
         ("AC",       player.armor_class,        _CYAN),
         ("Atk Bon",  f"+{player.attack_bonus}", _TEXT_NORMAL),
         ("Atk Power", f"{player.attack_power}", _TEXT_NORMAL),
@@ -514,13 +526,13 @@ def render_inventory_screen(game):
     # pygame.draw.line(surf, _BORDER, (doll_x + 6, qs_y - 6),
     #                  (doll_x + DOLL_W - 6, qs_y - 6), 1)
 
-    qs_y += bar_h + 2
-    qs_y = _section_label(surf, fSec, "PROFICIENCIES", bx, qs_y, fw)
+    qs_y += 16
+    qs_y = _section_label(surf, fSec, "PROFICIENCIES", bx, qs_y, bar_w)
     all_profs = (getattr(player, "skill_proficiencies", []) +
                  getattr(player, "weapon_proficiencies", []) +
                  getattr(player, "armor_proficiencies", []))
     if all_profs:
-        _blit_wrap(surf, fSm, ", ".join(all_profs), _TEXT_NORMAL, bx, qs_y, fw)
+        _blit_wrap(surf, fSm, ", ".join(all_profs), _TEXT_NORMAL, bx, qs_y, bar_w)
     else:
         _blit(surf, fSm, "None", _TEXT_DIM, bx, qs_y)        
 
@@ -551,9 +563,23 @@ def render_inventory_screen(game):
     #                   y1  + row * (BOX + fSm.get_linesize() + GAP + 6), BOX)    
 
     # ── RIGHT: detail card ───────────────────────────────────────────────
+    box, gap = min(64, (DETAIL_W - 48) // 3), 10
+    row_h = box + fSm.get_linesize() + 8
+    abil_y = SH - PAD - 2 * row_h - 38
+
     _draw_detail_card(surf, sel_item,
-                      detail_x + 2, PAD + 2,
-                      DETAIL_W - 4, SH - PAD * 2 - 4)
+                      detail_x + 6, PAD + 6,
+                      DETAIL_W - 12, abil_y - PAD - 16)
+
+    _cc_heading(surf, "ABILITY SCORES", detail_x + 14, abil_y, DETAIL_W - 28)
+    bx0 = detail_x + (DETAIL_W - 3 * box - 2 * gap) // 2
+    for i, name in enumerate(("strength", "dexterity", "constitution",
+                              "intelligence", "wisdom", "charisma")):
+        row, col = divmod(i, 3)
+        score = getattr(player, name)
+        _stat_box(surf, _f(22, bold=True), fSm, name[:3].upper(), score,
+                  player.get_ability_modifier(score),
+                  bx0 + col * (box + gap), abil_y + 30 + row * row_h, box)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -573,7 +599,7 @@ def render_inventory_menu_popup(game):
 
     popup = pygame.Surface((PW, PH), pygame.SRCALPHA)
     popup.fill((12, 12, 18, 245))
-    pygame.draw.rect(popup, _BORDER_LT, popup.get_rect(), 1, border_radius=7)
+    _cc_frame(popup, popup.get_rect().inflate(-10, -10), fill=None, inner=False)
 
     # sprite + name
     sp = _get_sprite(item.char, 32)
@@ -610,8 +636,7 @@ def render_inventory_menu_popup(game):
 # CHARACTER SHEET  (DnD-style)
 # ═══════════════════════════════════════════════════════════════════════════════
 def render_character_menu(game):
-    surf = game.inventory_ui_surface
-    surf.fill((0, 0, 0, 0))
+    surf = game.inventory_ui_surface.subsurface(_titled_window(game, "CHARACTER SHEET"))
     player  = game.player
     SW = surf.get_width()
     SH = surf.get_height()
@@ -624,15 +649,10 @@ def render_character_menu(game):
     fBig = _f(16, bold=True)
 
     pygame.draw.rect(surf, _BG, (0, 0, SW, SH))
-    pygame.draw.rect(surf, _BORDER, (PAD, PAD, SW - PAD*2, SH - PAD*2), 1, border_radius=4)
+    _cc_frame(surf, pygame.Rect(PAD, PAD, SW - PAD*2, SH - PAD*2), fill=None, inner=False)
 
-    title_rect = pygame.Rect(PAD, PAD, SW - PAD*2, 36)
-    pygame.draw.rect(surf, _BG_PANEL, title_rect)
-    pygame.draw.rect(surf, _ACCENT_GOLD, title_rect, 1)
-    _blit_center(surf, fHdr, "CHARACTER  SHEET", _GOLD, SW // 2, PAD + 8)
-
-    content_y = PAD + 44
-    content_h = SH - content_y - PAD
+    content_y = PAD + 8
+    content_h = SH - content_y - PAD - fSm.get_linesize() - 8
     col_w     = (SW - PAD * 6) // 3
     col1_x    = PAD * 2.15
     col2_x    = col1_x + col_w + PAD
@@ -640,11 +660,13 @@ def render_character_menu(game):
 
     for cx in (col1_x, col2_x, col3_x):
         r = pygame.Rect(cx - 6, content_y, col_w + 8, content_h)
-        pygame.draw.rect(surf, _BG_PANEL, r, border_radius=4)
-        pygame.draw.rect(surf, _BORDER,   r, 1, border_radius=4)
+        _cc_frame(surf, r)
+
+    col1_x, col2_x, col3_x = (int(x) + 10 for x in (col1_x, col2_x, col3_x))
+    col_w -= 24
 
     # ── Column 1: Identity + Ability Scores ──────────────────────────────
-    y1 = content_y + 8
+    y1 = content_y + 16
     y1 = _section_label(surf, fSec, "IDENTITY", col1_x, y1, col_w)
     race_name = getattr(player.race, "name", "Unknown") if hasattr(player, "race") else "Unknown"
     for label, val in [
@@ -664,7 +686,7 @@ def render_character_menu(game):
     y1 += 8
     y1 = _section_label(surf, fSec, "ABILITY SCORES", col1_x, y1, col_w)
 
-    BOX  = 52; GAP = 6
+    BOX  = min(84, (col_w - 24) // 3); GAP = 12
     bx0  = col1_x + (col_w - (3 * BOX + 2 * GAP)) // 2
     for row in range(2):
         for col in range(3):
@@ -678,25 +700,15 @@ def render_character_menu(game):
                 ("CHA", player.charisma,     player.get_ability_modifier(player.charisma)),
             ]
             if idx >= len(attrs): break
-            _stat_box(surf, fBig, fSm, attrs[idx][0], attrs[idx][1], attrs[idx][2],
+            _stat_box(surf, _f(26, bold=True), fN, attrs[idx][0], attrs[idx][1], attrs[idx][2],
                       bx0 + col * (BOX + GAP),
-                      y1  + row * (BOX + fSm.get_linesize() + GAP + 6), BOX)
+                      y1  + row * (BOX + fN.get_linesize() + GAP), BOX)
 
     # ── Column 2: Combat + Saving Throws + Proficiencies ─────────────────
-    y2 = content_y + 8
+    y2 = content_y + 16
     y2 = _section_label(surf, fSec, "COMBAT", col2_x, y2, col_w)
-    hp_pct = player.hp / player.max_hp if player.max_hp else 0
-    hp_col = _RED if hp_pct < 0.33 else _GOLD if hp_pct < 0.66 else _GREEN
-    bar_h  = 14
-    pygame.draw.rect(surf, (30, 30, 40), (col2_x, y2, col_w, bar_h), border_radius=3)
-    fw = max(0, int(col_w * hp_pct))
-    if fw: pygame.draw.rect(surf, hp_col, (col2_x, y2, fw, bar_h), border_radius=3)
-    pygame.draw.rect(surf, _BORDER_LT, (col2_x, y2, col_w, bar_h), 1, border_radius=3)
-    hp_s = fSm.render(f"HP  {player.hp}/{player.max_hp}", True, _TEXT_BRIGHT)
-    surf.blit(hp_s, (col2_x + col_w // 2 - hp_s.get_width() // 2,
-                     y2 + bar_h // 2 - hp_s.get_height() // 2))
-    y2 += bar_h + 8
     for label, val in [
+        ("Hit Points",        f"{player.hp}/{player.max_hp}"),
         ("Armor Class",       player.armor_class),
         ("Initiative",        f"+{player.get_ability_modifier(player.dexterity)}"),
         ("Proficiency Bonus", f"+{player.proficiency_bonus}"),
@@ -730,7 +742,7 @@ def render_character_menu(game):
         _blit(surf, fSm, "None", _TEXT_DIM, col2_x, y2)
 
     # ── Column 3: Equipment + Effects + Resistances ───────────────────────
-    y3 = content_y + 8
+    y3 = content_y + 16
     y3 = _section_label(surf, fSec, "EQUIPMENT", col3_x, y3, col_w)
     equipped_weapon, equipped_armor, equipped_off_hand, \
         equipped_acc1, equipped_acc2, \
@@ -869,11 +881,11 @@ def render_world_map_screen(game):
     fSm  = _f(14)
 
     pygame.draw.rect(surf, _BG, (0, 0, SW, SH))
-    pygame.draw.rect(surf, _BORDER, (PAD, PAD, SW - PAD * 2, SH - PAD * 2), 1, border_radius=4)
+    _cc_frame(surf, pygame.Rect(PAD, PAD, SW - PAD * 2, SH - PAD * 2), fill=None, inner=False)
 
     content_rect = pygame.Rect(PAD, PAD, SW - PAD * 2, SH - PAD * 2 - 44 - 20)
     pygame.draw.rect(surf, _BG_PANEL, content_rect, border_radius=4)
-    pygame.draw.rect(surf, _BORDER, content_rect, 1, border_radius=4)
+    _cc_frame(surf, content_rect, fill=None, inner=False)
 
     chunks = getattr(game, "overworld_chunks", {})
     if not chunks:
@@ -947,8 +959,8 @@ def _info_row(surf, fLabel, fValue, label, value, color, x, y, w):
 
 
 def render_party_menu(game):
-    surf = game.inventory_ui_surface
-    surf.fill((0, 0, 0, 0))
+    body = _titled_window(game, "PARTY")
+    surf = game.inventory_ui_surface.subsurface(body)
     SW, SH = surf.get_width(), surf.get_height()
     PAD = 14
 
@@ -969,18 +981,13 @@ def render_party_menu(game):
     companion = selected if isinstance(selected, CombatCompanion) else None
 
     pygame.draw.rect(surf, _BG, (0, 0, SW, SH))
-    pygame.draw.rect(surf, _BORDER, (PAD, PAD, SW - PAD * 2, SH - PAD * 2), 1, border_radius=4)
-
-    title_rect = pygame.Rect(PAD, PAD, SW - PAD * 2, 36)
-    pygame.draw.rect(surf, _BG_PANEL, title_rect)
-    pygame.draw.rect(surf, _ACCENT_GOLD, title_rect, 1)
-    _blit_center(surf, fHdr, "PARTY", _GOLD, SW // 2, PAD + 8)
+    _cc_frame(surf, pygame.Rect(PAD, PAD, SW - PAD * 2, SH - PAD * 2), fill=None, inner=False)
 
     hint = fSm.render("A/D follower | W/S gear | Enter equip | 1-6 unequip | click orders | G close",
                       True, _TEXT_DIM)
     surf.blit(hint, (SW // 2 - hint.get_width() // 2, SH - PAD - hint.get_height()))
 
-    content_y = PAD + 44
+    content_y = PAD + 8
     content_h = SH - content_y - PAD - hint.get_height() - 8
     col_w     = (SW - PAD * 6) // 3
     col1_x    = int(PAD * 2.15)
@@ -989,8 +996,7 @@ def render_party_menu(game):
 
     for cx in (col1_x, col2_x, col3_x):
         r = pygame.Rect(cx - 6, content_y, col_w + 8, content_h)
-        pygame.draw.rect(surf, _BG_PANEL, r, border_radius=4)
-        pygame.draw.rect(surf, _BORDER, r, 1, border_radius=4)
+        _cc_frame(surf, r)
     panel_bottom = content_y + content_h
 
     # ── Column 1: All active followers ─────────────────────────────────
@@ -1000,7 +1006,20 @@ def render_party_menu(game):
     card_step = CARD_H + 6
     order_panel_h = 116
     order_panel_y = panel_bottom - order_panel_h
-    visible_count = max(1, (order_panel_y - 8 - y1 + 6) // card_step)
+    identity = []
+    if companion is not None:
+        next_xp = companion.get_next_level_xp_threshold()
+        xp_text = f"{companion.current_xp}" if next_xp == float("inf") else f"{companion.current_xp} / {next_xp}"
+        mood = companion.mood
+        identity = [
+            ("Race", getattr(companion.race, "name", "Unknown"), _TEXT_BRIGHT),
+            ("XP",   xp_text,                                    _TEXT_BRIGHT),
+            ("Mood", mood.capitalize(),                          _MOOD_COLORS.get(mood, _TEXT_NORMAL)),
+        ]
+        if getattr(companion, "is_downed", False):
+            identity.append(("Status", "Downed", _RED))
+    identity_h = len(identity) * (fN.get_linesize() + 9)
+    visible_count = max(1, (order_panel_y - 8 - y1 + 6 - identity_h) // card_step)
     first_visible = max(0, min(sel - visible_count + 1, len(followers) - visible_count))
     for i in range(first_visible, min(len(followers), first_visible + visible_count)):
         member = followers[i]
@@ -1022,6 +1041,9 @@ def render_party_menu(game):
                      member.hp, member.max_hp, getattr(member, "is_downed", False))
         game._party_card_rects[i] = rect
         y1 += card_step
+        if i == sel:
+            for label, value, color in identity:
+                y1 = _info_row(surf, fSm, fN, label, value, color, col1_x + 8, y1, col_w - 16)
     if not followers:
         _blit(surf, fSm, "No followers currently.", _TEXT_DIM, col1_x, y1)
         y1 += fSm.get_linesize() + 6
@@ -1089,30 +1111,8 @@ def render_party_menu(game):
             status = "Following"
         y2 = _info_row(surf, fSm, fN, "Status", status, _TEXT_BRIGHT, col2_x, y2, col_w)
         y2 += 6
-        _draw_hp_bar(surf, fSm, col2_x, y2, col_w, 14, selected.hp, selected.max_hp)
+        _info_row(surf, fSm, fN, "HP", f"{selected.hp}/{selected.max_hp}", _TEXT_BRIGHT, col2_x, y2, col_w)
     else:
-        downed = getattr(companion, "is_downed", False)
-        y2 = _section_label(surf, fSec, "IDENTITY", col2_x, y2, col_w)
-        next_xp = companion.get_next_level_xp_threshold()
-        xp_text = f"{companion.current_xp}" if next_xp == float("inf") else f"{companion.current_xp} / {next_xp}"
-        race_name = getattr(companion.race, "name", "Unknown")
-        mood = companion.mood
-        for label, value, color in [
-            ("Name",  companion.name,                         companion.color),
-            ("Class", companion.companion_class.name,         _TEXT_BRIGHT),
-            ("Race",  race_name,                              _TEXT_BRIGHT),
-            ("Level", companion.level,                        _TEXT_BRIGHT),
-            ("XP",    xp_text,                                _TEXT_BRIGHT),
-            ("Mood",  mood.capitalize(),                      _MOOD_COLORS.get(mood, _TEXT_NORMAL)),
-        ]:
-            y2 = _info_row(surf, fSm, fN, label, value, color, col2_x, y2, col_w)
-        if downed:
-            y2 = _info_row(surf, fSm, fN, "Status", "Downed", _RED, col2_x, y2, col_w)
-
-        y2 += 6
-        _draw_hp_bar(surf, fSm, col2_x, y2, col_w, 14, companion.hp, companion.max_hp, downed)
-        y2 += 14 + 10
-
         y2 = _section_label(surf, fSec, "EQUIPMENT", col2_x, y2, col_w)
         EQ = 46
         ROW_GAP = 24
@@ -1217,7 +1217,7 @@ def render_party_menu(game):
         _blit(surf, fSm, "Nothing equippable carried.", _TEXT_DIM, col3_x, y3)
 
     chosen = gear[gsel] if 0 <= gsel < len(gear) else None
-    _draw_detail_card(surf, chosen, col3_x, detail_y, col_w, detail_h)
+    _draw_detail_card(surf, chosen, col3_x, detail_y, col_w, detail_h, max_sprite=48)
     if chosen is not None and companion is not None:
         slot, reason = companion.check_equip(chosen)
         note = companion.equip_note(chosen)
@@ -1231,3 +1231,172 @@ def render_party_menu(game):
     elif companion is None:
         _blit_center(surf, fSm, "Select a combat companion to equip gear.",
                      _TEXT_DIM, col3_x + col_w // 2, detail_y + detail_h + 4)
+
+    for rects in (game._party_card_rects, game._party_slot_rects,
+                  game._party_gear_rects, game._party_order_rects):
+        for rect in rects.values():
+            rect.move_ip(body.topleft)
+
+
+
+# ── Character creation ─────────────────────────────────────────────────────
+CC_SIZE   = (1000, 600)
+CC_GOLD   = (196, 148, 96)
+CC_EDGE   = (112, 90, 76)
+CC_PANEL  = (19, 14, 19)
+CC_TEXT   = (196, 184, 172)
+CC_BRIGHT = (232, 224, 210)
+CC_SELECT = (30, 38, 50)
+_cc_cache = {}
+
+
+def _cc_image(path):
+    """Optional art: returns None when the PNG doesn't exist."""
+    if path not in _cc_cache:
+        try:
+            _cc_cache[path] = pygame.image.load(path).convert_alpha()
+        except (pygame.error, FileNotFoundError):
+            _cc_cache[path] = None
+    return _cc_cache[path]
+
+
+def _cc_frame(surf, rect, fill=CC_PANEL, inner=True, corner=5):
+    if fill:
+        pygame.draw.rect(surf, fill, rect)
+    pygame.draw.rect(surf, CC_EDGE, rect, 2)
+    if inner:
+        pygame.draw.rect(surf, (58, 46, 46), rect.inflate(-6, -6), 1)
+    for x, y in (rect.topleft, rect.topright, rect.bottomleft, rect.bottomright):
+        pygame.draw.polygon(surf, CC_EDGE, [(x, y - corner), (x + corner, y), (x, y + corner), (x - corner, y)])
+
+
+def _cc_pip(surf, color, x, y, r=5):
+    pygame.draw.polygon(surf, color, [(x, y - r), (x + r, y), (x, y + r), (x - r, y)])
+
+
+def _cc_heading(surf, label, x, y, w, font=None):
+    font = font or _f(16, True)
+    _blit(surf, font, label, CC_GOLD, x, y)
+    line_y = y + font.get_height() // 2
+    pygame.draw.line(surf, (70, 52, 50), (x + font.size(label)[0] + 12, line_y), (x + w, line_y))
+
+
+def render_character_creation_screen(game):
+    surf = pygame.Surface(CC_SIZE)
+    surf.fill((9, 7, 10))
+    hitboxes = []
+
+    group_name, group_color, lineages = game.race_groups[game.selected_group_index]
+    race = lineages[game.selected_lineage_index]
+    class_name = game.available_classes[game.selected_class_index].__name__
+    char, color = game.race_class_visuals.get((race.name, class_name), ('@', (200, 200, 200)))
+
+    title = pygame.Rect(320, 8, 360, 40)
+    _cc_frame(surf, title)
+    _blit_center(surf, _f(22, True), "CHARACTER CREATION", CC_GOLD, 500, 18)
+
+    left, mid, right = pygame.Rect(14, 56, 230, 472), pygame.Rect(254, 56, 270, 472), pygame.Rect(534, 56, 452, 472)
+    for panel in (left, mid, right):
+        _cc_frame(surf, panel)
+
+    # Preview
+    arch = pygame.Rect(left.x + 26, left.y + 18, left.w - 52, 220)
+    pygame.draw.rect(surf, (28, 20, 36), arch, border_top_left_radius=89, border_top_right_radius=89)
+    pygame.draw.rect(surf, CC_EDGE, arch, 6, border_top_left_radius=130, border_top_right_radius=130)
+    sprite = _get_sprite(char, 128)
+    if sprite:
+        surf.blit(sprite, sprite.get_rect(center=(arch.centerx, arch.centery + 14)))
+    _blit_center(surf, _f(18, True), race.name if _f(18, True).size(race.name)[0] < left.w - 16 else group_name, CC_BRIGHT, left.centerx, 310)
+    _blit_center(surf, _f(16), class_name, color, left.centerx, 336)
+    pygame.draw.line(surf, CC_EDGE, (left.x + 20, 366), (left.right - 20, 366))
+    for i, (label, value) in enumerate((("Race", group_name), ("Lineage", race.name), ("Class", class_name))):
+        y = 380 + i * 24
+        _blit(surf, _f(14), label, CC_EDGE, left.x + 14, y)
+        _blit(surf, _f(12 if len(value) > 18 else 14), value, CC_TEXT, left.x + 78, y)
+
+    # Option lists
+    sections = (
+        ("RACE", [g[0] for g in game.race_groups], game.selected_group_index),
+        ("LINEAGE", [r.name for r in lineages], game.selected_lineage_index),
+        ("CLASS", [c.__name__ for c in game.available_classes], game.selected_class_index),
+    )
+    y = mid.y + 12
+    for section, (heading, names, selected) in enumerate(sections):
+        focused = section == game.creation_focus
+        _cc_heading(surf, heading, mid.x + 18, y, mid.w - 36)
+        y += 22
+        for i, name in enumerate(names):
+            row = pygame.Rect(mid.x + 18, y, mid.w - 36, 24)
+            if i == selected:
+                pygame.draw.rect(surf, CC_SELECT, row, border_radius=3)
+                pygame.draw.rect(surf, CC_GOLD if focused else (72, 90, 104), row, 1, border_radius=3)
+                _cc_pip(surf, CC_GOLD, row.x, row.centery)
+            icon = _cc_image(f"assets/ui/creation/{name.lower().replace(' ', '_')}.png")
+            if icon:
+                surf.blit(pygame.transform.scale(icon, (20, 20)), (row.x + 16, row.y + 2))
+            else:
+                _cc_pip(surf, group_color if section < 2 else CC_EDGE, row.x + 26, row.centery)
+            _blit(surf, _f(16), name, CC_BRIGHT if i == selected else CC_TEXT, row.x + 48, row.y + 4)
+            hitboxes.append((row, section, i))
+            y += 26
+        y += 6
+
+    # Details
+    x, w = right.x + 24, right.w - 48
+    portrait = _cc_image(f"assets/portraits/{race.name.lower().replace(' ', '_')}.png")
+    if portrait:
+        scale = min(170 / portrait.get_width(), 260 / portrait.get_height())
+        portrait = pygame.transform.smoothscale(
+            portrait, (int(portrait.get_width() * scale), int(portrait.get_height() * scale)))
+        surf.blit(portrait, portrait.get_rect(topright=(right.right - 12, right.y + 12)))
+    text_w = 220 if portrait else w
+    _blit(surf, _f(22, True), race.name, CC_BRIGHT, x, right.y + 22)
+    y = right.y + 62
+    for line in _wrap(_f(14), race.description, text_w):
+        _blit(surf, _f(14), line, CC_TEXT, x, y)
+        y += 20
+
+    def block(heading, rows, y):
+        _cc_heading(surf, heading, x, y, w)
+        y += 26
+        for label, value in rows or [("None", "")]:
+            _cc_pip(surf, group_color, x + 6, y + 8, 4)
+            text = f"{label}: {value}" if value else label
+            for line in _wrap(_f(14), text, w - 22):
+                _blit(surf, _f(14), line, CC_TEXT, x + 22, y)
+                y += 19
+            y += 4
+        return y + 10
+
+    traits = []
+    if race.darkvision_radius > 0:
+        label = "Superior Darkvision" if race.darkvision_radius >= 12 else "Darkvision"
+        traits.append((label, f"{race.darkvision_radius} tiles"))
+    if race.damage_resistances:
+        traits.append(("Resistances", ", ".join(race.damage_resistances)))
+    if race.skill_proficiencies:
+        traits.append(("Skills", ", ".join(race.skill_proficiencies)))
+    profs = [(label, ", ".join(values)) for label, values in (
+        ("Weapons", race.weapon_proficiencies), ("Armor", race.armor_proficiencies)) if values]
+    y = block("RACIAL TRAITS", traits, max(y + 16, right.y + 180))
+    block("PROFICIENCIES", profs, y)
+
+    # Bottom bar
+    _cc_frame(surf, pygame.Rect(14, 536, 972, 56))
+    for label, action, bx in (("CANCEL", "cancel", 30), ("CONFIRM", "confirm", 830)):
+        button = pygame.Rect(bx, 546, 140, 36)
+        _cc_frame(surf, button, CC_SELECT if action == "confirm" else CC_PANEL)
+        _blit_center(surf, _f(16, True), label, CC_BRIGHT, button.centerx, 556)
+        hitboxes.append((button, action, 0))
+    _blit_center(surf, _f(14), "W/S Navigate  |  A/D Change option  |  Enter Confirm  |  Esc Reset",
+                 CC_TEXT, 500, 557)
+
+    # Centered, only scaled down for small windows
+    sw, sh = game.screen.get_size()
+    scale = min(1.0, sw / CC_SIZE[0], sh / CC_SIZE[1])
+    size = (int(CC_SIZE[0] * scale), int(CC_SIZE[1] * scale))
+    offset = ((sw - size[0]) // 2, (sh - size[1]) // 2)
+    game.screen.fill((9, 7, 10))
+    game.screen.blit(pygame.transform.smoothscale(surf, size), offset)
+    game.creation_view = (scale, offset)
+    game.creation_hitboxes = hitboxes
