@@ -54,6 +54,8 @@ PUDDLE_CHANCE = 14
 BLIZZARD_SNOW_PER_MINUTE = 1 / 24
 SNOW_PER_MINUTE = 1 / 120
 SNOW_MELT_PER_MINUTE = 1 / 80
+WEATHER_TRANSITION_SECONDS = 4.0
+SLOW_WEATHER_TRANSITION_SECONDS = 9.0
 SNOW_COVER_EXCLUDED_TILES = {
     "Rock Formation", "Mountain", "Scree", "Ridge", "Cliff",
 }
@@ -91,6 +93,12 @@ class WeatherSystem:
         self.lightning_flashes = True
 
         self._kind = game.weather
+        self._transition_from_kind = self._kind
+        self._transition_from_intensity = 0.0
+        self._transition_from_veil_alpha = 0
+        self._transition_from_wind = self.wind
+        self._weather_fade_elapsed = WEATHER_TRANSITION_SECONDS
+        self._weather_fade_duration = WEATHER_TRANSITION_SECONDS
         self._base_wind = 20.0
         self._next_change = None
         self._last_minute = None
@@ -125,7 +133,22 @@ class WeatherSystem:
 
     def _start(self, kind, now):
         weather_changed = kind != self._kind
+        if weather_changed:
+            (
+                self._transition_from_kind,
+                self._transition_from_intensity,
+                self._transition_from_veil_alpha,
+                self._transition_from_wind,
+            ) = self._visual_weather_state()
         self.game.weather = self._kind = kind
+        if weather_changed:
+            self._weather_fade_elapsed = 0.0
+            self._weather_fade_duration = (
+                SLOW_WEATHER_TRANSITION_SECONDS
+                if kind in ("fog", "blizzard")
+                or self._transition_from_kind in ("fog", "blizzard")
+                else WEATHER_TRANSITION_SECONDS
+            )
         _, wind_range, duration_range = self._profile()
         duration = self.rng.uniform(*duration_range)
         if kind == "clear":
@@ -152,6 +175,10 @@ class WeatherSystem:
         dt = self._dt = min(dt, 0.05)
         self._time += dt
         self._update_schedule()
+        self._weather_fade_elapsed = min(
+            self._weather_fade_duration,
+            self._weather_fade_elapsed + dt,
+        )
 
         target = self._profile()[0]
         step = 0.25 * dt
@@ -161,6 +188,33 @@ class WeatherSystem:
         self.wind += (self._base_wind * gust - self.wind) * min(1.0, dt * 2)
 
         self._update_lightning(dt)
+
+    def _visual_weather_state(self):
+        if self._weather_fade_elapsed >= self._weather_fade_duration:
+            intensity = self.intensity
+            veil_alpha = int(48 + 48 * intensity)
+            return self._kind, intensity, veil_alpha, self.wind
+
+        half_duration = self._weather_fade_duration / 2
+        if self._weather_fade_elapsed < half_duration:
+            progress = self._weather_fade_elapsed / half_duration
+            blend = progress * progress * (3 - 2 * progress)
+            return (
+                self._transition_from_kind,
+                self._transition_from_intensity * (1 - blend),
+                int(self._transition_from_veil_alpha * (1 - blend)),
+                self._transition_from_wind,
+            )
+
+        progress = (self._weather_fade_elapsed - half_duration) / half_duration
+        blend = progress * progress * (3 - 2 * progress)
+        intensity = self.intensity * blend
+        return (
+            self._kind,
+            intensity,
+            int((48 + 48 * self.intensity) * blend),
+            self.wind,
+        )
 
     def _update_schedule(self):
         now = self._now()
@@ -225,11 +279,12 @@ class WeatherSystem:
         return max(0, int(75 * (1 - (age - 0.25) / 0.4)))
 
     def sky_tint(self):
-        if self.game.weather == "fog":
-            return _scaled_tint(FOG_TINT, self.intensity, 8)
-        if self.game.weather in ("snow", "blizzard"):
-            return _scaled_tint(SNOW_TINT, self.intensity, 8)
-        return _scaled_tint(OVERCAST_TINT, self.intensity, 8)
+        weather_kind, intensity, _veil_alpha, _wind = self._visual_weather_state()
+        if weather_kind == "fog":
+            return _scaled_tint(FOG_TINT, intensity, 8)
+        if weather_kind in ("snow", "blizzard"):
+            return _scaled_tint(SNOW_TINT, intensity, 8)
+        return _scaled_tint(OVERCAST_TINT, intensity, 8)
 
     def wet_tint(self):
         return _scaled_tint(WET_TINT, self.wetness, 4)
@@ -308,9 +363,9 @@ class WeatherSystem:
             self._puddles[key] = puddle
         return self._puddles[key]
 
-    def _new_drop(self, width, height):
-        if self.game.weather in ("snow", "blizzard"):
-            speed_range = (180, 300) if self.game.weather == "blizzard" else (75, 120)
+    def _new_drop(self, width, height, particle_kind):
+        if particle_kind in ("snow", "blizzard"):
+            speed_range = (180, 300) if particle_kind == "blizzard" else (75, 120)
             return [
                 self._fx.uniform(0, width),
                 self._fx.uniform(-height, height),
@@ -328,8 +383,7 @@ class WeatherSystem:
             2 if self._fx.random() < 0.15 else 1,
         ]
 
-    def _prepare_layer(self, size):
-        particle_kind = self.game.weather
+    def _prepare_layer(self, size, particle_kind):
         if self._layer is None or self._layer.get_size() != size or self._particle_kind != particle_kind:
             width, height = size
             self._layer = pygame.Surface(size, pygame.SRCALPHA)
@@ -340,32 +394,33 @@ class WeatherSystem:
             else:
                 density = 1 / 2600
             count = int(width * height * density) if particle_kind in ("rain", "storm", "snow", "blizzard") else 0
-            self._drops = [self._new_drop(width, height) for _ in range(count)]
+            self._drops = [self._new_drop(width, height, particle_kind) for _ in range(count)]
             self._particle_kind = particle_kind
 
     def draw(self, surface, camera, game_map):
         if not self.is_outdoors:
             return
         flash = self._flash_alpha()
-        if self.intensity <= 0 and not flash:
+        weather_kind, intensity, veil_alpha, wind = self._visual_weather_state()
+        if intensity <= 0 and not flash:
             return
 
-        self._prepare_layer(surface.get_size())
+        self._prepare_layer(surface.get_size(), weather_kind)
         width, height = surface.get_size()
         offset_x, offset_y = camera.world_to_screen(0, 0)
         dt = self._dt
         self._layer.fill((0, 0, 0, 0))
 
-        active_count = int(len(self._drops) * self.intensity)
+        active_count = int(len(self._drops) * intensity)
         for drop in self._drops[:active_count]:
             x, y, length, speed, alpha, thickness = drop
 
-            if self.game.weather in ("snow", "blizzard"):
-                wind_scale = 0.42 if self.game.weather == "blizzard" else 0.22
-                x = (x + (self.wind * wind_scale + math.sin(self._time * 1.7 + y * 0.02) * 12) * dt) % width
+            if weather_kind in ("snow", "blizzard"):
+                wind_scale = 0.42 if weather_kind == "blizzard" else 0.22
+                x = (x + (wind * wind_scale + math.sin(self._time * 1.7 + y * 0.02) * 12) * dt) % width
                 y += speed * dt
             else:
-                x = (x + self.wind * dt) % width
+                x = (x + wind * dt) % width
                 y += speed * dt
             if y > height:
                 y = self._fx.uniform(-40, 0)
@@ -378,30 +433,30 @@ class WeatherSystem:
                 if getattr(game_map.tiles[tile_y][tile_x], "name", "") in SHELTER_TILE_NAMES:
                     continue
 
-            if self.game.weather in ("snow", "blizzard"):
-                wind_scale = 0.42 if self.game.weather == "blizzard" else 0.22
+            if weather_kind in ("snow", "blizzard"):
+                wind_scale = 0.42 if weather_kind == "blizzard" else 0.22
                 radius = max(1, int(length))
                 trail_time = min(0.035, speed * 0.00012)
                 pygame.draw.line(
                     self._layer,
                     (215, 228, 245, alpha // 2),
-                    (int(x - self.wind * wind_scale * trail_time), int(y - speed * trail_time)),
+                    (int(x - wind * wind_scale * trail_time), int(y - speed * trail_time)),
                     (int(x), int(y)),
                     1,
                 )
                 pygame.draw.circle(self._layer, (235, 240, 248, alpha),
                                    (int(x), int(y)), radius)
             else:
-                scale = length / math.hypot(self.wind, speed)
-                tail = (x - self.wind * scale, y - speed * scale)
+                scale = length / math.hypot(wind, speed)
+                tail = (x - wind * scale, y - speed * scale)
                 pygame.draw.line(self._layer, (170, 190, 225, alpha), tail, (x, y), thickness)
 
         surface.blit(self._layer, (0, 0))
 
-        if self.game.weather in ("fog", "blizzard"):
+        if weather_kind in ("fog", "blizzard"):
             if self._fog_veil is None or self._fog_veil.get_size() != surface.get_size():
                 self._fog_veil = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-            self._fog_veil.fill((235, 239, 245, int(48 + 48 * self.intensity)))
+            self._fog_veil.fill((235, 239, 245, veil_alpha))
             surface.blit(self._fog_veil, (0, 0))
 
         if flash:
