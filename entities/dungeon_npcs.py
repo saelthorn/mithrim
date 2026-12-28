@@ -294,6 +294,7 @@ class PrisonerNPC(NPC):
         self._owner_path = None
         self._owner_path_target = None
         self._debug_path = None
+        self.follow_state = "following"
 
     # ── NPC interface ──────────────────────────────────────────────────────
 

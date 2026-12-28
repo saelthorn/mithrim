@@ -1,6 +1,7 @@
 import random
 from core.pathfinding import astar
 from core.status_effects import Poisoned, AcidBurned, Burning, PowerAttackBuff, EvasionBuff, BlessingOfAgility, GuardBuff, ParryBuff, Restrained, Frightened, is_restrained
+from entities.base_entity import NPC
 from entities.monster_abilities import Charge, Multiattack, Sweep, Knockback, Regeneration, Roar, CallToArms, Webbed, HealAlly, SummonAllies, MendAlly, SummonReinforcements, DreadGaze
 from world.water_features import is_water_tile
 
@@ -898,6 +899,87 @@ class Monster:
             return None
         return min(candidates, key=lambda pos: self.distance_to(*pos))
 
+    def _find_npc_blocking_target_path(self, target_entity, game_map, game):
+        npc_blockers = [
+            entity for entity in game.entities
+            if entity is not self
+            and entity is not target_entity
+            and isinstance(entity, NPC)
+            and getattr(entity, "alive", False)
+            and getattr(entity, "blocks_movement", False)
+        ]
+        if not npc_blockers:
+            return None
+
+        other_blockers = [
+            entity for entity in game.entities
+            if entity is not self
+            and entity is not target_entity
+            and not isinstance(entity, NPC)
+            and getattr(entity, "alive", False)
+            and getattr(entity, "blocks_movement", False)
+        ]
+        approach_positions = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                position = (target_entity.x + dx, target_entity.y + dy)
+                if self.can_occupy_position(
+                    position[0],
+                    position[1],
+                    game_map,
+                    other_blockers,
+                    exclusions=[self, target_entity],
+                ):
+                    approach_positions.append(position)
+
+        if not approach_positions:
+            return None
+
+        approach_positions.sort(key=lambda pos: self.distance_to(*pos))
+        path = astar(
+            game_map,
+            (self.x, self.y),
+            approach_positions[0],
+            entities=other_blockers,
+            moving_entity=self,
+            max_expansions=MONSTER_PATHFINDING_MAX_EXPANSIONS,
+            alternative_ends=approach_positions,
+        )
+        if not path:
+            return None
+
+        for x, y in path[1:]:
+            for entity in npc_blockers:
+                occupies_tile = getattr(entity, "occupies_tile", None)
+                if (
+                    occupies_tile(x, y)
+                    if callable(occupies_tile)
+                    else (entity.x, entity.y) == (x, y)
+                ):
+                    return entity
+        return None
+
+    def _engage_path_blocking_npc(self, target_entity, game_map, game):
+        blocker = self._find_npc_blocking_target_path(
+            target_entity, game_map, game
+        )
+        if blocker is None:
+            return False
+
+        if (
+            self.is_ranged
+            and self.distance_to(blocker.x, blocker.y) <= self.range
+            and game.check_line_of_sight(self.x, self.y, blocker.x, blocker.y)
+        ):
+            self.ranged_attack(blocker, game)
+        elif self.is_adjacent_to(blocker):
+            self._perform_attack(blocker, game)
+        else:
+            self.move_towards(blocker.x, blocker.y, game_map, game)
+        return True
+
     def move_towards(self, target_x, target_y, game_map, game):
         """
         Moves the monster one step towards the target using A* pathfinding.
@@ -1764,51 +1846,40 @@ class Monster:
                 self._idle_undisturbed(game_map, game)
             return
 
-        # Attack whoever is actually nearest -- the player or any of
-        # their summoned companions -- rather than always preferring a
-        # summon regardless of how much closer the player might be.
-        # Summon candidates come from game._owned_blocking_entities,
-        # refreshed once per player action (see Game._refresh_owned_
-        # blocking_entities_cache()) instead of every monster re-scanning
-        # the full entity list here -- this used to run unconditionally
-        # on every active monster's turn, attack turns included, which
-        # made it the dominant per-turn cost in a crowded fight even
-        # after movement-triggered FOV recomputes were fixed. .alive is
-        # still re-checked per candidate below, so a summon that died
-        # earlier in this same batch (to another monster's attack) is
-        # simply skipped rather than trusted from the snapshot.
-        target_entity = None
-        target_distance = float('inf')
-
-        candidates = [player]
-        candidates.extend(getattr(game, '_owned_blocking_entities', None) or [])
-
-        # Fighting-back guards (see GuardVictim in entities/dungeon_npcs.py)
-        # compete on the same "nearest" footing as the player/summons above,
-        # rather than only being considered when nothing else is around.
-        from entities.dungeon_npcs import GuardVictim
-        candidates.extend(
-            entity for entity in game.entities
-            if isinstance(entity, GuardVictim) and entity.alive
+        # Within conscious or downed targets, prefer the player, owned
+        # combat entities, and adventurers over other NPCs regardless of
+        # distance. Owned entities come from game._owned_blocking_entities,
+        # refreshed once per player action.
+        preferred_candidates = [player]
+        preferred_candidates.extend(
+            getattr(game, '_owned_blocking_entities', None) or []
         )
+        lower_priority_npcs = []
+        for entity in game.entities:
+            if not isinstance(entity, NPC) or not entity.alive:
+                continue
+            is_adventurer = getattr(entity, '_is_adventurer', None)
+            if callable(is_adventurer) and is_adventurer():
+                preferred_candidates.append(entity)
+            else:
+                lower_priority_npcs.append(entity)
 
-        # Same idea for adventurer-visual TownNPCs (see world/structures.py's
-        # _spawn_tavern_patron()) that fight back rather than flee -- see
-        # TownNPC._is_adventurer() in entities/town_npcs.py. Without this a
-        # monster would beeline straight past a patron actively swinging at
-        # it to reach the player instead, no matter how much closer the
-        # patron was. Recruited or not doesn't matter here: a recruited one
-        # is already a CombatCompanion, not a TownNPC, so this only ever
-        # matches the unrecruited kind still standing around town.
-        from entities.town_npcs import TownNPC
-        candidates.extend(
-            entity for entity in game.entities
-            if isinstance(entity, TownNPC) and entity.alive and entity._is_adventurer()
-        )
-
-        living_candidates = [entity for entity in candidates if entity.alive]
-        active_candidates = [
-            entity for entity in living_candidates
+        preferred_living = [
+            entity for entity in preferred_candidates if entity.alive
+        ]
+        lower_priority_living = [
+            entity for entity in lower_priority_npcs if entity.alive
+        ]
+        preferred_active = [
+            entity for entity in preferred_living
+            if not (
+                getattr(entity, 'is_downed', False)
+                or getattr(entity, 'is_dying', False)
+                or getattr(entity, 'is_stable', False)
+            )
+        ]
+        lower_priority_active = [
+            entity for entity in lower_priority_living
             if not (
                 getattr(entity, 'is_downed', False)
                 or getattr(entity, 'is_dying', False)
@@ -1816,9 +1887,16 @@ class Monster:
             )
         ]
 
-        # Prefer a conscious target over someone who is already down, but
-        # still attack a downed target when nobody else is available.
-        for entity in active_candidates or living_candidates:
+        # Conscious targets still outrank downed ones; within each state,
+        # prefer the higher-priority group before comparing distances.
+        if preferred_active or lower_priority_active:
+            target_candidates = preferred_active or lower_priority_active
+        else:
+            target_candidates = preferred_living or lower_priority_living
+
+        target_entity = None
+        target_distance = float('inf')
+        for entity in target_candidates:
             dist = self.distance_to(entity.x, entity.y)
             if dist < target_distance:
                 target_distance = dist
@@ -1986,6 +2064,10 @@ class Monster:
                     # all this ever legitimately needs.
                     approach_pos = self._approach_tile_near(target_entity, game_map, game)
                     if approach_pos is None:
+                        if self._engage_path_blocking_npc(
+                            target_entity, game_map, game
+                        ):
+                            return
                         game.message_log.add_message(f"The {self.name} is blocked and cannot reach {target_entity.name}!", (100, 100, 100))
                         return
                     path = astar(
@@ -2005,8 +2087,15 @@ class Monster:
                             self.y = new_y
                             game.refresh_monster_wake_state()
                         else:
-                            game.message_log.add_message(f"The {self.name} is blocked and cannot reach {target_entity.name}!", (100, 100, 100))
+                            if not self._engage_path_blocking_npc(
+                                target_entity, game_map, game
+                            ):
+                                game.message_log.add_message(f"The {self.name} is blocked and cannot reach {target_entity.name}!", (100, 100, 100))
                     else:
+                        if self._engage_path_blocking_npc(
+                            target_entity, game_map, game
+                        ):
+                            return
                         game.message_log.add_message(f"The {self.name} cannot find a path to {target_entity.name}!", (150, 150, 150))
                     return
 
@@ -2076,8 +2165,18 @@ class Monster:
                             self.y = new_y
                             game.refresh_monster_wake_state()
                         else:
-                            game.message_log.add_message(f"The {self.name} is blocked and waits.", (100, 100, 100))
+                            if not self._engage_path_blocking_npc(
+                                target_entity, game_map, game
+                            ):
+                                game.message_log.add_message(f"The {self.name} is blocked and waits.", (100, 100, 100))
                     else:
+                        if (
+                            target_pos == (target_entity.x, target_entity.y)
+                            and self._engage_path_blocking_npc(
+                                target_entity, game_map, game
+                            )
+                        ):
+                            return
                         # Pathfinding failed: try greedy direct movement towards target
                         dx = target_entity.x - self.x
                         dy = target_entity.y - self.y
@@ -2125,7 +2224,13 @@ class Monster:
                     self._perform_attack(target_entity, game)
                     return
                 else:
-                    self.move_towards(target_entity.x, target_entity.y, game_map, game)
+                    moved = self.move_towards(
+                        target_entity.x, target_entity.y, game_map, game
+                    )
+                    if not moved:
+                        self._engage_path_blocking_npc(
+                            target_entity, game_map, game
+                        )
                     return
             else:
                 self.patrol(game_map, game)

@@ -13,6 +13,7 @@ class NPC:
         self.alive = True
         self.hp = 10  # Set a base HP for NPCs
         self.max_hp = 10
+        self.armor_class = 10
         self.attack_bonus = 2  # Base attack bonus for NPCs
         self.blocks_movement = True
         self.initiative = 0
