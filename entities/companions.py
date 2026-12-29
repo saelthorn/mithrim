@@ -1943,6 +1943,9 @@ class CombatCompanion(SummonedEntity):
 
         if style == "melee":
             game_instance.start_attack_animation(self, target)
+        else:
+            projectile_kind = "magic" if self.ammo_item_name is None else "arrow"
+            game_instance.start_projectile_animation(self, target, projectile_kind)
 
         d20_roll = random.randint(1, 20)
         attack_total = d20_roll + attack_bonus

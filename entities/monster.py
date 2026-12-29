@@ -382,6 +382,7 @@ class Monster:
         self.damage_modifier = 2
 
         self.is_ranged = False
+        self.ranged_projectile_type = "arrow"
         self.ranged_attack_bonus = 0  # Base ranged attack bonus
         self.range = 0  # Max range for ranged attacks
         self.ranged_die_type = 4  # Base die type for ranged attacks
@@ -1398,6 +1399,12 @@ class Monster:
         """More powerful ranged attacks"""
         if target is None or not target.alive:
             return
+
+        projectile_type = getattr(self, "ranged_projectile_type", "arrow")
+        projectile_color = getattr(self, "ranged_projectile_color", None)
+        game.start_projectile_animation(
+            self, target, projectile_type, color=projectile_color
+        )
     
         roll1 = random.randint(1, 20)
         final_d20_roll = roll1
@@ -3111,6 +3118,7 @@ class GiantSpider(Monster):
 class Beholder(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'BH', 'Beholder', (150, 0, 150))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name}'s many eyestalks swivel independently, watching everything...",
             "{name} hovers in place, muttering to itself in an alien tongue...",
@@ -3187,6 +3195,8 @@ class LargeOoze(Monster):
 class RedDragon(Monster):  
     def __init__(self, x, y):
         super().__init__(x, y, 'RDR', 'Red Dragon', (255, 0, 0))
+        self.ranged_projectile_type = "magic"
+        self.ranged_projectile_color = (255, 105, 35)
         self.ambient_messages = [
             "{name} exhales a thin curl of smoke...",
             "{name}'s hoard shifts as it settles its enormous bulk...",
@@ -3376,6 +3386,7 @@ class GibberingMouther(Monster):
 class MindFlayer(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'MF', 'Mind Flayer', (75, 0, 130))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name}'s facial tentacles curl and flex...",
             "You feel a faint, alien pressure at the edge of your thoughts...",
@@ -3724,6 +3735,7 @@ class Mezzoloth(Monster):
 class Gauth(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'GU', 'Gauth', (200, 150, 50))
+        self.ranged_projectile_type = "magic"
 
         self.hp = 67
         self.max_hp = 67
@@ -3976,6 +3988,7 @@ class Cultist(Monster):
 class CultAcolyte(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'CAC', 'Cult Acolyte', (150, 60, 150))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} mutters a quiet prayer over a dark amulet...",
             "{name} anoints the stones with something dark...",
@@ -4012,6 +4025,7 @@ class CultAcolyte(Monster):
 class CultFanatic(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'CFN', 'Cult Fanatic', (110, 0, 110))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} chants feverishly, eyes rolled back...",
             "{name} laughs at something only they can hear...",
@@ -4057,6 +4071,7 @@ class CultFanatic(Monster):
 class CultHierophant(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'CHP', 'Cult Hierophant', (160, 20, 160))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} intones a litany in a language older than the church...",
             "The air around {name} grows cold and heavy...",
@@ -4262,6 +4277,7 @@ class Mummy(Monster):
 class Lich(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'LCH', 'Lich', (120, 60, 200))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} whispers a name, and something below stirs...",
             "The air around {name} turns bitterly cold...",
@@ -4411,6 +4427,7 @@ class OrcWarrior(Monster):
 class OrcShaman(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'OSH', 'Orc Shaman', (170, 90, 30))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} gnaws on a charm of knucklebones and mutters...",
             "{name} smears war paint across a fellow orc's brow...",
@@ -4528,6 +4545,7 @@ class Crocodile(Monster):
 class LizardfolkShaman(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'LSH', 'Lizardfolk Shaman', (40, 150, 110))
+        self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} hisses a slow prayer to the dark water...",
             "{name} sprinkles river-mud across a bone totem...",

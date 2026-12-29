@@ -486,6 +486,7 @@ class Game:
         
         self.entities = []  # Initialize the entities list here
         self._attack_animations = []
+        self._projectile_animations = []
         # Cache consumed by Monster.take_turn()'s target-priority check --
         # see _refresh_owned_blocking_entities_cache(), (re)computed once
         # per player action rather than once per monster.
@@ -9121,12 +9122,15 @@ class Game:
         styles = getattr(weapon, "attack_styles", ())
         animation_style = attack_style or (styles[0] if styles else "Slash")
         target_footprint = getattr(target, "footprint_size", 1)
-        if max(
+        target_is_adjacent = max(
             0, target.x - self.player.x - target_footprint + 1,
             self.player.x - target.x, target.y - self.player.y - target_footprint + 1,
             self.player.y - target.y,
-        ) <= 1:
+        ) <= 1
+        if target_is_adjacent:
             self.start_attack_animation(self.player, target, animation_style.lower())
+        elif (getattr(weapon, "category", "") or "").lower() in ("bow", "shortbow", "crossbow"):
+            self.start_projectile_animation(self.player, target, "arrow")
     
         # Determine the actual d20 roll based on advantage/disadvantage
         roll1 = random.randint(1, 20)
@@ -9288,8 +9292,9 @@ class Game:
             self.floating_texts.append(hit_text)
     
     
-            # Parse weapon damage dice (e.g., "1d6")
-            dice_count_str, die_type_str = weapon.damage_dice.split('d')
+            # Fight bare-handed when no main-hand weapon is equipped.
+            damage_dice = weapon.damage_dice if weapon else "1d4"
+            dice_count_str, die_type_str = damage_dice.split('d')
             num_dice = int(dice_count_str)
             die_type = int(die_type_str)
     
@@ -11310,6 +11315,22 @@ class Game:
             "style": style,
         })
 
+    def start_projectile_animation(self, attacker, target, kind="arrow", color=None):
+        """Queue a brief arrow streak or magical particle trail."""
+        footprint = getattr(target, "footprint_size", 1)
+        if color is None:
+            color = (235, 25, 235) if kind == "magic" else (220, 230, 240)
+        self._projectile_animations.append({
+            "start": (attacker.x + 0.5, attacker.y + 0.5),
+            "target": (
+                target.x + footprint / 2,
+                target.y + footprint / 2,
+            ),
+            "started_at": pygame.time.get_ticks(),
+            "kind": kind,
+            "color": color,
+        })
+
     def _active_attack_animation(self, entity, now):
         for animation in reversed(self._attack_animations):
             if animation["attacker"] is entity and now - animation["started_at"] < 240:
@@ -11317,7 +11338,7 @@ class Game:
         return None
 
     def render_attack_animations(self):
-        """Draw short-lived melee trails over the combatants."""
+        """Draw active melee trails and ranged projectile effects."""
         now = pygame.time.get_ticks()
         active = []
         tile_size = config.TILE_SIZE
@@ -11331,7 +11352,7 @@ class Game:
             target_x, target_y = animation["target"]
             if not self.camera.is_in_viewport(start_x, start_y):
                 continue
-            if self.fov.get_visibility_type(start_x, start_y) not in (
+            if self.fov.get_visibility_type(int(start_x), int(start_y)) not in (
                 "player", "torch", "darkvision", "explored"
             ):
                 continue
@@ -11413,6 +11434,96 @@ class Game:
             )
 
         self._attack_animations = active
+        self.render_projectile_animations()
+
+    def render_projectile_animations(self):
+        """Render a moving projectile with a quickly fading trail."""
+        now = pygame.time.get_ticks()
+        active = []
+        tile_size = config.TILE_SIZE
+        duration_ms = 260
+
+        for animation in self._projectile_animations:
+            elapsed = now - animation["started_at"]
+            if elapsed >= duration_ms:
+                continue
+            active.append(animation)
+
+            start_x, start_y = animation["start"]
+            target_x, target_y = animation["target"]
+            if not self.camera.is_in_viewport(start_x, start_y):
+                continue
+            if self.fov.get_visibility_type(int(start_x), int(start_y)) not in (
+                "player", "torch", "darkvision", "explored"
+            ):
+                continue
+
+            start_screen = self.camera.world_to_screen(start_x, start_y)
+            target_screen = self.camera.world_to_screen(target_x, target_y)
+            start_px = start_screen[0] * tile_size
+            start_py = start_screen[1] * tile_size
+            target_px = target_screen[0] * tile_size
+            target_py = target_screen[1] * tile_size
+            dx, dy = target_px - start_px, target_py - start_py
+            distance = max(1.0, math.hypot(dx, dy))
+            direction = (dx / distance, dy / distance)
+            perpendicular = (-direction[1], direction[0])
+            progress = elapsed / duration_ms
+            head_distance = distance * progress
+            head_x = start_px + direction[0] * head_distance
+            head_y = start_py + direction[1] * head_distance
+
+            radius = tile_size
+            left = int(min(start_px, target_px) - radius)
+            top = int(min(start_py, target_py) - radius)
+            right = int(max(start_px, target_px) + radius)
+            bottom = int(max(start_py, target_py) + radius)
+            layer = pygame.Surface((max(1, right - left + 1), max(1, bottom - top + 1)), pygame.SRCALPHA)
+            color = animation["color"]
+
+            def local_position(distance_back, side_offset=0):
+                return (
+                    round(head_x - direction[0] * distance_back + perpendicular[0] * side_offset - left),
+                    round(head_y - direction[1] * distance_back + perpendicular[1] * side_offset - top),
+                )
+
+            if animation["kind"] == "magic":
+                particle_count = 28
+                trail_length = min(tile_size * 0.8, head_distance)
+                for index in range(particle_count, 0, -1):
+                    age = index / particle_count
+                    fade = 1.0 - age
+                    spread = tile_size * (0.04 + 0.2 * age)
+                    side_offset = math.sin(elapsed / 60 + index * 2.4) * spread
+                    particle = local_position(trail_length * age, side_offset)
+                    size = 2 if age < 0.4 and index % 3 == 0 else 1
+                    pygame.draw.rect(
+                        layer, (*color, int(220 * fade)),
+                        (particle[0] - size // 2, particle[1] - size // 2, size, size),
+                    )
+
+                core = local_position(0)
+                highlight_color = tuple(
+                    min(255, channel + int((255 - channel) * 0.7))
+                    for channel in color
+                )
+                pygame.draw.circle(layer, (*color, 200), core, 3)
+                pygame.draw.circle(layer, (*highlight_color, 255), core, 1)
+            else:
+                segments = 12
+                tail_length = min(tile_size * 1.2, head_distance)
+                for index in range(segments, 0, -1):
+                    alpha = int(235 * (1.0 - (index - 1) / segments))
+                    pygame.draw.line(
+                        layer, (*color, alpha),
+                        local_position(tail_length * index / segments),
+                        local_position(tail_length * (index - 1) / segments),
+                        1,
+                    )
+
+            self.internal_surface.blit(layer, (left, top))
+
+        self._projectile_animations = active
 
     def render_entities(self, full_redraw=False):
         if not hasattr(self, 'game_map') or self.game_map is None:

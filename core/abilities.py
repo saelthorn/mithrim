@@ -475,6 +475,8 @@ class ArrowShot(Ability):
             game_instance.message_log.add_message(f"No arrows found!", (255, 0, 0))
             return False
 
+        game_instance.start_projectile_animation(user, target_monster, "arrow")
+
         d20_roll = random.randint(1, 20)
         attack_roll_total = d20_roll + attack_modifier
         target_ac = getattr(target_monster, "armor_class", 10)
@@ -714,6 +716,8 @@ class Multishot(Ability):
             game_instance.message_log.add_message("No arrows left for another shot!", (255, 0, 0))
             game_instance.multishot_shots_remaining = 0
             return True  # End the turn -- can't fire what we don't have
+
+        game_instance.start_projectile_animation(user, target_monster, "arrow")
 
         d20_roll = random.randint(1, 20)
         attack_roll_total = d20_roll + attack_modifier
@@ -3019,6 +3023,8 @@ class MagicMissile(Ability):
         # --- Fire the dart (always hits) ---
         darts_remaining = getattr(game_instance, 'missile_darts_remaining', 1)
         dart_number = self.number_of_missiles - darts_remaining + 1
+
+        game_instance.start_projectile_animation(user, target_monster, "magic")
 
         damage_rolls = [random.randint(1, 4) for _ in range(self.damage_dice)]
         total_damage = sum(damage_rolls) + 1  # D&D 5e: 1d4+1 per dart

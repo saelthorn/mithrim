@@ -897,6 +897,8 @@ class TownNPC(NPC):
         dice, damage_type, verb = self.RANGED_ATTACK_FLAVOR.get(
             getattr(self, "visual_class", None), ("1d6", "piercing", "attacks")
         )
+        projectile_kind = "magic" if damage_type == "force" else "arrow"
+        game.start_projectile_animation(self, target, projectile_kind)
 
         d20_roll = random.randint(1, 20)
         attack_bonus = self.attack_power + self.proficiency_bonus
