@@ -11315,18 +11315,25 @@ class Game:
             "style": style,
         })
 
-    def start_projectile_animation(self, attacker, target, kind="arrow", color=None):
+    def start_projectile_animation(
+        self, attacker, target, kind="arrow", color=None, delay_ms=0
+    ):
         """Queue a brief arrow streak or magical particle trail."""
-        footprint = getattr(target, "footprint_size", 1)
+        if isinstance(target, tuple):
+            target_x, target_y = target
+            footprint = 1
+        else:
+            target_x, target_y = target.x, target.y
+            footprint = getattr(target, "footprint_size", 1)
         if color is None:
             color = (235, 25, 235) if kind == "magic" else (220, 230, 240)
         self._projectile_animations.append({
             "start": (attacker.x + 0.5, attacker.y + 0.5),
             "target": (
-                target.x + footprint / 2,
-                target.y + footprint / 2,
+                target_x + footprint / 2,
+                target_y + footprint / 2,
             ),
-            "started_at": pygame.time.get_ticks(),
+            "started_at": pygame.time.get_ticks() + delay_ms,
             "kind": kind,
             "color": color,
         })
@@ -11445,6 +11452,9 @@ class Game:
 
         for animation in self._projectile_animations:
             elapsed = now - animation["started_at"]
+            if elapsed < 0:
+                active.append(animation)
+                continue
             if elapsed >= duration_ms:
                 continue
             active.append(animation)
@@ -11509,6 +11519,28 @@ class Game:
                 )
                 pygame.draw.circle(layer, (*color, 200), core, 3)
                 pygame.draw.circle(layer, (*highlight_color, 255), core, 1)
+            elif animation["kind"] == "knife":
+                tail_length = min(tile_size * 0.4, head_distance)
+                for index in range(5, 0, -1):
+                    alpha = int(150 * (1.0 - index / 6))
+                    pygame.draw.line(
+                        layer, (*color, alpha),
+                        local_position(tail_length * index / 5),
+                        local_position(tail_length * (index - 1) / 5),
+                        1,
+                    )
+
+                tip = local_position(0)
+                blade_base = local_position(tile_size * 0.25)
+                handle_end = local_position(tile_size * 0.37)
+                blade_width = tile_size * 0.06
+                pygame.draw.polygon(layer, (235, 240, 245, 245), [
+                    tip,
+                    local_position(tile_size * 0.19, blade_width),
+                    blade_base,
+                    local_position(tile_size * 0.19, -blade_width),
+                ])
+                pygame.draw.line(layer, (145, 105, 70, 245), blade_base, handle_end, 2)
             else:
                 segments = 12
                 tail_length = min(tile_size * 1.2, head_distance)

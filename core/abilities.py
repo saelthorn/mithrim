@@ -356,6 +356,7 @@ class ArrowShot(Ability):
         super().__init__("Arrow Shot", "Shoot an arrow at a foe.", cost=0, cooldown=2)
         self.range = 6  # Range in tiles
         self.damage_dice = 1  # 1d6
+        self.projectile_color = (220, 230, 240)
         self.accuracy_modifier = 0
         self.is_bonus_action = True  # This ability can be used as a bonus action
 
@@ -475,7 +476,9 @@ class ArrowShot(Ability):
             game_instance.message_log.add_message(f"No arrows found!", (255, 0, 0))
             return False
 
-        game_instance.start_projectile_animation(user, target_monster, "arrow")
+        game_instance.start_projectile_animation(
+            user, target_monster, "arrow", color=self.projectile_color
+        )
 
         d20_roll = random.randint(1, 20)
         attack_roll_total = d20_roll + attack_modifier
@@ -592,6 +595,7 @@ class Multishot(Ability):
         self.range = 6  # Range in tiles, matches Arrow Shot
         self.damage_dice = 1  # 1d6 per shot (scales with level)
         self.number_of_shots = 3  # Distinct targets per use (scales with level)
+        self.projectile_color = (220, 230, 240)
 
     def use(self, user, game_instance):
         if not user.has_bow_equipped():
@@ -717,7 +721,9 @@ class Multishot(Ability):
             game_instance.multishot_shots_remaining = 0
             return True  # End the turn -- can't fire what we don't have
 
-        game_instance.start_projectile_animation(user, target_monster, "arrow")
+        game_instance.start_projectile_animation(
+            user, target_monster, "arrow", color=self.projectile_color
+        )
 
         d20_roll = random.randint(1, 20)
         attack_roll_total = d20_roll + attack_modifier
@@ -858,6 +864,7 @@ class ThrowKnife(Ability):
         super().__init__("Throw Knife", "Hurl a throwing knife at a foe.", cost=0, cooldown=2)
         self.range = 6  # Range in tiles
         self.damage_dice = 1  # 1d4
+        self.projectile_color = (205, 215, 225)
         self.is_bonus_action = True  # This ability can be used as a bonus action
 
     def use(self, user, game_instance):
@@ -989,6 +996,10 @@ class ThrowKnife(Ability):
             game_instance.message_log.add_message(f"No throwing knife found!", (255, 0, 0))
             return False
 
+        game_instance.start_projectile_animation(
+            user, target_monster, "knife", color=self.projectile_color
+        )
+
         # Roll to hit with a d20
         d20_roll = random.randint(1, 20)
         attack_roll_total = d20_roll + attack_modifier
@@ -1076,6 +1087,7 @@ class FireBolt(Ability):
         super().__init__("Fire Bolt", "Hurl a searing bolt of fire at a foe.", cost=0, cooldown=2)
         self.range = 6  # Example range in tiles
         self.damage_dice = 1 # Initial damage dice (e.g., 1d10)
+        self.projectile_color = (255, 115, 30)
 
     def use(self, user, game_instance):
         if not super().use(user, game_instance):
@@ -1167,6 +1179,11 @@ class FireBolt(Ability):
         if not (target_monster or target_tile.destructible):
             game_instance.message_log.add_message("Fire Bolt requires a monster target or a destructible object.", (255, 150, 0))
             return False  # Invalid target, do not consume a turn
+
+        game_instance.start_projectile_animation(
+            user, target_monster or (target_x, target_y),
+            "magic", color=self.projectile_color,
+        )
 
         # Roll to hit with a d20
         d20_roll = random.randint(1, 20)
@@ -1377,6 +1394,7 @@ class Fireball(Ability):
         self.radius = 4  # Radius of the fireball effect
         self.range = 8
         self.damage_dice = 8  # Number of damage dice (e.g., 8d6)
+        self.projectile_color = (255, 105, 25)
 
     def use(self, user, game_instance):
         if not super().use(user, game_instance):
@@ -1429,6 +1447,10 @@ class Fireball(Ability):
         if not game_instance.fov.get_visibility_type(target_x, target_y) in ['player', 'torch', 'darkvision']:
             game_instance.message_log.add_message(f"You cannot cast Fireball at {target_x}, {target_y} because it is out of sight!", (255, 0, 0))
             return False  # Do not consume a turn
+
+        game_instance.start_projectile_animation(
+            user, (target_x, target_y), "magic", color=self.projectile_color
+        )
 
         # Calculate the damage
         # Use self.damage_dice for the number of d6s
@@ -1857,6 +1879,7 @@ class RayOfFrost(Ability):
         super().__init__("Ray of Frost", "Hurl a chilling ray of frost at a foe.", cost=0, cooldown=2)
         self.range = 6  # Example range in tiles
         self.damage_dice = 1 # Initial damage dice (e.g., 1d8)
+        self.projectile_color = (75, 215, 255)
 
     def use(self, user, game_instance):
         if not super().use(user, game_instance):
@@ -1948,6 +1971,11 @@ class RayOfFrost(Ability):
         if not (target_monster or target_tile.destructible):
             game_instance.message_log.add_message("Ray of Frost requires a monster target or a destructible object.", (255, 150, 0))
             return False  # Invalid target, do not consume a turn
+
+        game_instance.start_projectile_animation(
+            user, target_monster or (target_x, target_y),
+            "magic", color=self.projectile_color,
+        )
 
         # Roll to hit with d20
         d20_roll = random.randint(1, 20)
@@ -2167,6 +2195,11 @@ class DragonBreath(Ability):
         "poison": (60, 200, 60, 90),
         "lightning": (90, 170, 255, 90),
     }
+    PROJECTILE_COLORS = {
+        "fire": (255, 105, 25),
+        "poison": (115, 220, 65),
+        "lightning": (100, 185, 255),
+    }
 
     def __init__(self, shape, damage_type):
         self.shape = shape
@@ -2177,6 +2210,9 @@ class DragonBreath(Ability):
         super().__init__(name, description, cost=0, cooldown=10)
         self.range = 5
         self.damage_dice = 2
+        self.projectile_color = self.PROJECTILE_COLORS.get(
+            damage_type, (190, 130, 255)
+        )
 
     def use(self, user, game_instance):
         if not super().use(user, game_instance):
@@ -2264,6 +2300,23 @@ class DragonBreath(Ability):
         )
 
         tiles = set(self._breath_tiles(user, target_x, target_y))
+        ordered_tiles = sorted(
+            tiles,
+            key=lambda tile: (
+                math.hypot(tile[0] - user.x, tile[1] - user.y),
+                tile[1],
+                tile[0],
+            ),
+        )
+        for index, tile in enumerate(ordered_tiles):
+            game_instance.start_projectile_animation(
+                user,
+                tile,
+                "magic",
+                color=self.projectile_color,
+                delay_ms=index * 45,
+            )
+
         hit_anyone = False
 
         for entity in list(game_instance.entities):
@@ -2675,6 +2728,7 @@ class SacredFlame(Ability):
         super().__init__("Sacred Flame", "Call down a radiant flame to damage an enemy within 6 tiles.", cost=0, cooldown=6)
         self.range = 6
         self.damage_dice = 1
+        self.projectile_color = (255, 220, 75)
 
     def use(self, user, game_instance):
         if not super().use(user, game_instance):
@@ -2713,6 +2767,10 @@ class SacredFlame(Ability):
         if not target or not isinstance(target, Monster) or not target.alive:
             game_instance.message_log.add_message("Sacred Flame can only be cast on an enemy.", (255, 150, 0))
             return False
+
+        game_instance.start_projectile_animation(
+            user, target, "magic", color=self.projectile_color
+        )
 
         damage_rolls = [random.randint(1, 8) for _ in range(self.damage_dice)] 
         total_damage = sum(damage_rolls) + user.spell_bonus
@@ -2923,6 +2981,7 @@ class MagicMissile(Ability):
         super().__init__("Magic Missile", "Launch 3 magical darts that automatically hit. Each dart may target independently.", cooldown=5)
         self.range = 6
         self.damage_dice = 1        # Number of d4s per dart (scales with level)
+        self.projectile_color = (205, 70, 255)
         self.number_of_missiles = 3 # Darts per cast (scales with level)
 
     def use(self, user, game_instance):
@@ -3024,7 +3083,9 @@ class MagicMissile(Ability):
         darts_remaining = getattr(game_instance, 'missile_darts_remaining', 1)
         dart_number = self.number_of_missiles - darts_remaining + 1
 
-        game_instance.start_projectile_animation(user, target_monster, "magic")
+        game_instance.start_projectile_animation(
+            user, target_monster, "magic", color=self.projectile_color
+        )
 
         damage_rolls = [random.randint(1, 4) for _ in range(self.damage_dice)]
         total_damage = sum(damage_rolls) + 1  # D&D 5e: 1d4+1 per dart
