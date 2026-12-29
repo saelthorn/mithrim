@@ -4739,6 +4739,7 @@ class BanditCaptain(Monster):
         self.monster_abilities = [
             Multiattack(extra_attacks=1),
             SummonReinforcements("Bandit", count=2, max_alive=4, cooldown=9),
+            SummonReinforcements("BanditArcher", count=1, max_alive=2, cooldown=9),
             CallToArms(radius=12, cooldown=30),
         ]
         self.loot_table = [

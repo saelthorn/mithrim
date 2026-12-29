@@ -527,15 +527,19 @@ def _draw_inventory_body(game, surf):
     #                  (doll_x + DOLL_W - 6, qs_y - 6), 1)
 
     qs_y += 16
-    qs_y = _section_label(surf, fSec, "PROFICIENCIES", bx, qs_y, bar_w)
-    all_profs = (getattr(player, "skill_proficiencies", []) +
-                 getattr(player, "weapon_proficiencies", []) +
-                 getattr(player, "armor_proficiencies", []))
-    if all_profs:
-        _blit_wrap(surf, fSm, ", ".join(all_profs), _TEXT_NORMAL, bx, qs_y, bar_w)
-    else:
-        _blit(surf, fSm, "None", _TEXT_DIM, bx, qs_y)        
-
+    _cc_heading(surf, "ABILITY SCORES", bx, qs_y, bar_w, fSec)
+    qs_y += fSec.get_linesize() + 9
+    gap = 10
+    box = min(64, (bar_w - 2 * gap) // 3,
+              (SH - PAD - qs_y - 8) // 2 - fSm.get_linesize() - 8)
+    bx0 = bx + (bar_w - 3 * box - 2 * gap) // 2
+    for i, name in enumerate(("strength", "dexterity", "constitution",
+                              "intelligence", "wisdom", "charisma")):
+        row, col = divmod(i, 3)
+        score = getattr(player, name)
+        _stat_box(surf, _f(22, bold=True), fSm, name[:3].upper(), score,
+                  player.get_ability_modifier(score),
+                  bx0 + col * (box + gap), qs_y + row * (box + fSm.get_linesize() + 8), box)
 
     # fHdr = _f(19, bold=True)
     # fSm  = _f(12)
@@ -563,23 +567,15 @@ def _draw_inventory_body(game, surf):
     #                   y1  + row * (BOX + fSm.get_linesize() + GAP + 6), BOX)    
 
     # ── RIGHT: detail card ───────────────────────────────────────────────
-    box, gap = min(64, (DETAIL_W - 48) // 3), 10
-    row_h = box + fSm.get_linesize() + 8
-    abil_y = SH - PAD - 2 * row_h - 38
+    dy = PAD + 10
+    _blit_center(surf, fHdr, "ITEM DETAILS", _TEXT_BRIGHT, detail_x + DETAIL_W // 2, dy)
+    dy += fHdr.get_linesize() + 6
+    pygame.draw.line(surf, _BORDER, (detail_x + 6, dy), (detail_x + DETAIL_W - 6, dy), 1)
+    dy += 6
 
     _draw_detail_card(surf, sel_item,
-                      detail_x + 6, PAD + 6,
-                      DETAIL_W - 12, abil_y - PAD - 16)
-
-    _cc_heading(surf, "ABILITY SCORES", detail_x + 14, abil_y, DETAIL_W - 28)
-    bx0 = detail_x + (DETAIL_W - 3 * box - 2 * gap) // 2
-    for i, name in enumerate(("strength", "dexterity", "constitution",
-                              "intelligence", "wisdom", "charisma")):
-        row, col = divmod(i, 3)
-        score = getattr(player, name)
-        _stat_box(surf, _f(22, bold=True), fSm, name[:3].upper(), score,
-                  player.get_ability_modifier(score),
-                  bx0 + col * (box + gap), abil_y + 30 + row * row_h, box)
+                      detail_x + 2, dy,
+                      DETAIL_W - 4, SH - PAD - 2 - dy)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

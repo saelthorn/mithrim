@@ -1360,7 +1360,7 @@ class CombatCompanion(SummonedEntity):
                 return None, "free the off-hand first"
         elif slot == "off_hand":
             if self.equipped_weapon and self.equipped_weapon.is_two_handed:
-                return None, "hands full with a two-handed weapon"
+                return None, "two-handed weapon equipped"
         return slot, None
 
     def _is_default_gear(self, item):
