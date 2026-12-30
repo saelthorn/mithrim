@@ -1,7 +1,7 @@
 import pygame
 import graphics
 import config
-from core.backgrounds import BACKGROUND_DEFINITIONS
+from core.backgrounds import ABILITY_SCORE_FIELDS, BACKGROUND_DEFINITIONS
 from items.items import CampfireKit, Weapon, Helmet, Armor, Boots, FocusItem, OffHand, Potion, Food, Accessory, Tools, Junk, format_price
 from world.world_map import chunk_local_to_world_position, ChunkBiome
 from entities.companions import CombatCompanion, CompanionMood, CompanionStance
@@ -1262,7 +1262,7 @@ def _cc_frame(surf, rect, fill=CC_PANEL, inner=True, corner=5):
         pygame.draw.rect(surf, fill, rect)
     pygame.draw.rect(surf, CC_EDGE, rect, 2)
     if inner:
-        pygame.draw.rect(surf, (58, 46, 46), rect.inflate(-6, -6), 1)
+        pygame.draw.rect(surf, (60, 48, 48), rect.inflate(-6, -6), 1)
     for x, y in (rect.topleft, rect.topright, rect.bottomleft, rect.bottomright):
         pygame.draw.polygon(surf, CC_EDGE, [(x, y - corner), (x + corner, y), (x, y + corner), (x - corner, y)])
 
@@ -1281,6 +1281,9 @@ def _cc_heading(surf, label, x, y, w, font=None):
 def render_character_creation_screen(game):
     if getattr(game, "creation_step", "build") == "background":
         render_background_selection_screen(game)
+        return
+    if getattr(game, "creation_step", "build") == "background_abilities":
+        render_background_ability_screen(game)
         return
 
     surf = pygame.Surface(CC_SIZE)
@@ -1436,7 +1439,14 @@ def render_background_selection_screen(game):
     for line in _wrap(_f(15), background.description, details.w - 44):
         _blit(surf, _f(15), line, CC_TEXT, details.x + 22, y)
         y += 22
-    y += 24
+    y += 10
+    _cc_heading(surf, "ABILITY SCORE OPTIONS", details.x + 22, y, details.w - 44)
+    y += 26
+    ability_names = ", ".join(ability.title() for ability in background.ability_choices)
+    for line in _wrap(_f(14), ability_names, details.w - 44):
+        _blit(surf, _f(14), line, CC_BRIGHT, details.x + 22, y)
+        y += 19
+    y += 10
     _cc_heading(surf, "PERSONAL QUEST", details.x + 22, y, details.w - 44)
     y += 30
     for line in _wrap(_f(16, True), background.quest_title, details.w - 44):
@@ -1454,12 +1464,106 @@ def render_background_selection_screen(game):
         y += 20
 
     _cc_frame(surf, pygame.Rect(14, 536, 972, 56))
+    for label, action, bx in (("BACK", "cancel", 30), ("CONTINUE", "confirm", 830)):
+        button = pygame.Rect(bx, 546, 140, 36)
+        _cc_frame(surf, button, CC_SELECT if action == "confirm" else CC_PANEL)
+        _blit_center(surf, _f(16, True), label, CC_BRIGHT, button.centerx, 556)
+        hitboxes.append((button, action, 0))
+    _blit_center(surf, _f(14), "W/S or A/D Select  |  Enter Continue  |  Esc Back",
+                 CC_TEXT, 500, 557)
+
+    sw, sh = game.screen.get_size()
+    scale = min(1.0, sw / CC_SIZE[0], sh / CC_SIZE[1])
+    size = (int(CC_SIZE[0] * scale), int(CC_SIZE[1] * scale))
+    offset = ((sw - size[0]) // 2, (sh - size[1]) // 2)
+    game.screen.fill((9, 7, 10))
+    game.screen.blit(pygame.transform.smoothscale(surf, size), offset)
+    game.creation_view = (scale, offset)
+    game.creation_hitboxes = hitboxes
+
+
+def render_background_ability_screen(game):
+    surf = pygame.Surface(CC_SIZE)
+    surf.fill((9, 7, 10))
+    hitboxes = []
+    background = BACKGROUND_DEFINITIONS[game.selected_background_index]
+    allocated = game.background_ability_increases
+    total = sum(allocated.values())
+    abilities = background.ability_choices
+
+    title = pygame.Rect(320, 8, 360, 40)
+    _cc_frame(surf, title)
+    _blit_center(surf, _f(22, True), "BACKGROUND ABILITY INCREASES", CC_GOLD, 500, 18)
+
+    options = pygame.Rect(14, 56, 610, 472)
+    rules = pygame.Rect(634, 56, 352, 472)
+    _cc_frame(surf, options)
+    _cc_frame(surf, rules)
+    _cc_heading(surf, f"{background.name.upper()} OPTIONS", options.x + 22, options.y + 18, options.w - 44)
+    class_scores = game._get_creation_ability_scores()
+    _blit(surf, _f(13), "Projected score: class + lineage + background",
+          CC_TEXT, options.x + 24, options.y + 46)
+
+    box_size = 84
+    gap = 42
+    box_x = options.x + (options.w - (box_size * 3 + gap * 2)) // 2
+    box_y = options.y + 78
+    for index, (ability, label) in enumerate(ABILITY_SCORE_FIELDS):
+        row, column = divmod(index, 3)
+        x = box_x + column * (box_size + gap)
+        y = box_y + row * 145
+        eligible = ability in abilities
+        focused = eligible and abilities.index(ability) == game.creation_ability_focus
+        fill = CC_SELECT if eligible else (13, 11, 13)
+        edge = CC_GOLD if focused else (CC_EDGE if eligible else (46, 39, 39))
+        text_color = CC_BRIGHT if eligible else (78, 70, 67)
+        box = pygame.Rect(x, y, box_size, box_size)
+        pygame.draw.rect(surf, fill, box, border_radius=5)
+        pygame.draw.rect(surf, edge, box, 2 if focused else 1, border_radius=5)
+        amount = allocated.get(ability, 0) if eligible else None
+        score = class_scores[ability] + (amount or 0)
+        _blit_center(
+            surf, _f(26, True), str(score),
+            text_color, box.centerx, box.y + 20,
+        )
+        _blit_center(surf, _f(15, True), label, text_color, box.centerx, box.bottom + 5)
+        if eligible:
+            _blit_center(surf, _f(13, True), f"+{amount} background",
+                         CC_GOLD, box.centerx, box.bottom + 22)
+            hitboxes.append((pygame.Rect(x, y, box_size, box_size + 26), "ability_box", index))
+
+    _blit(surf, _f(18, True), f"Points allocated: {total} / 3",
+          CC_GOLD, options.x + 24, options.bottom - 58)
+    _blit(surf, _f(14), "Only highlighted ability scores can be increased.",
+          CC_TEXT, options.x + 24, options.bottom - 34)
+
+    _cc_heading(surf, "2024 BACKGROUND RULE", rules.x + 22, rules.y + 20, rules.w - 44)
+    rule_lines = (
+        "Spend exactly 3 points.",
+        "+2 to one ability and +1 to another, or +1 to each.",
+        "No ability can receive more than +2.",
+        "Final ability scores cannot exceed 20.",
+        "Your race's ability increases are included before this background increase.",
+    )
+    y = rules.y + 62
+    for text in rule_lines:
+        for line in _wrap(_f(15), text, rules.w - 48):
+            _blit(surf, _f(15), line, CC_TEXT, rules.x + 24, y)
+            y += 22
+        y += 12
+
+    remaining = 3 - total
+    _blit(surf, _f(15, True),
+          "Spend all points to begin." if remaining else "Allocation complete.",
+          CC_BRIGHT if remaining == 0 else CC_GOLD, rules.x + 24, rules.bottom - 64)
+
+    _cc_frame(surf, pygame.Rect(14, 536, 972, 56))
     for label, action, bx in (("BACK", "cancel", 30), ("BEGIN", "confirm", 830)):
         button = pygame.Rect(bx, 546, 140, 36)
         _cc_frame(surf, button, CC_SELECT if action == "confirm" else CC_PANEL)
         _blit_center(surf, _f(16, True), label, CC_BRIGHT, button.centerx, 556)
         hitboxes.append((button, action, 0))
-    _blit_center(surf, _f(14), "W/S or A/D Select  |  Enter Begin  |  Esc Back",
+    _blit_center(surf, _f(14), "W/S Select  |  A/D Decrease/Increase  |  Enter Begin",
                  CC_TEXT, 500, 557)
 
     sw, sh = game.screen.get_size()

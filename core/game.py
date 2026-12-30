@@ -8,6 +8,7 @@ import copy
 import tracemalloc      # Lifesaver
 from pathlib import Path
 from enum import Enum
+from types import SimpleNamespace
 
 WORLD_MAP_ZOOM_STEP = 1.5  # multiplier per +/- press on the world map (M), see handle_world_map_input()
 
@@ -306,7 +307,11 @@ from world.world_map import ChunkBiome
 
 
 from core.fov import FOV
-from core.backgrounds import BACKGROUND_DEFINITIONS, COMPANION_DEFAULT_BACKGROUNDS
+from core.backgrounds import (
+    ABILITY_SCORE_FIELDS,
+    BACKGROUND_DEFINITIONS,
+    COMPANION_DEFAULT_BACKGROUNDS,
+)
 from core.ui_sidebar import draw_sidebar, handle_attack_style_click
 from core.debug_menu import DebugMenu
 from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
@@ -4336,6 +4341,24 @@ class Game:
         idx = max(0, min(self.selected_lineage_index, len(lineages) - 1))
         return lineages[idx]
 
+    def _get_creation_ability_scores(self):
+        class_constructor = self.available_classes[self.selected_class_index]
+        race = self.available_races[self.selected_race_index]
+        cache_key = (class_constructor, race.name)
+        if cache_key not in self.creation_ability_score_cache:
+            preview_player = class_constructor(0, 0, "@", "Preview", (255, 255, 255))
+            preview_game = SimpleNamespace(
+                message_log=SimpleNamespace(
+                    add_message=lambda *_args, **_kwargs: None
+                )
+            )
+            race.apply_traits(preview_player, preview_game)
+            self.creation_ability_score_cache[cache_key] = {
+                ability: getattr(preview_player, ability)
+                for ability, _ in ABILITY_SCORE_FIELDS
+            }
+        return self.creation_ability_score_cache[cache_key]
+
     def _set_creation_option(self, section, index):
         self.creation_focus = section
         if section == 0:
@@ -4354,17 +4377,53 @@ class Game:
         self.selected_class_index = 0
 
     def _confirm_character_creation(self):
-        if self.creation_step == "background":
+        if self.creation_step == "background_abilities":
+            if sum(self.background_ability_increases.values()) != 3:
+                self.message_log.add_message(
+                    "Allocate all 3 background ability points before beginning.", (255, 190, 120)
+                )
+                return
             self.finalize_character_creation()
+            return
+
+        if self.creation_step == "background":
+            background = BACKGROUND_DEFINITIONS[self.selected_background_index]
+            if getattr(self, "background_ability_background_id", None) != background.id:
+                self.background_ability_background_id = background.id
+                self.background_ability_increases = {
+                    ability: 0 for ability in background.ability_choices
+                }
+            self.creation_ability_focus = 0
+            self.creation_step = "background_abilities"
             return
 
         self.selected_race_index = self.available_races.index(self._selected_lineage())
         self.creation_step = "background"
         self.message_log.add_message(
-            "Choose a background; it will begin your personal quest.", (200, 200, 255)
+            "Choose a background and its ability-score options.", (200, 200, 255)
         )
 
     def _handle_creation_key(self, key):
+        if self.creation_step == "background_abilities":
+            abilities = BACKGROUND_DEFINITIONS[self.selected_background_index].ability_choices
+            if key in (pygame.K_UP, pygame.K_w):
+                self.creation_ability_focus = (self.creation_ability_focus - 1) % len(abilities)
+            elif key in (pygame.K_DOWN, pygame.K_s):
+                self.creation_ability_focus = (self.creation_ability_focus + 1) % len(abilities)
+            elif key in (pygame.K_LEFT, pygame.K_a):
+                self._change_background_ability_increase(
+                    abilities[self.creation_ability_focus], -1
+                )
+            elif key in (pygame.K_RIGHT, pygame.K_d):
+                self._change_background_ability_increase(
+                    abilities[self.creation_ability_focus], 1
+                )
+            elif key == pygame.K_ESCAPE:
+                self.creation_step = "background"
+            elif key == pygame.K_RETURN:
+                self._confirm_character_creation()
+            return
+
         if self.creation_step == "background":
             column, row = divmod(self.selected_background_index, 8)
             if key in (pygame.K_UP, pygame.K_w):
@@ -4379,7 +4438,7 @@ class Game:
                 self.creation_step = "build"
                 return
             elif key == pygame.K_RETURN:
-                self.finalize_character_creation()
+                self._confirm_character_creation()
                 return
             else:
                 return
@@ -4404,20 +4463,47 @@ class Game:
         elif key == pygame.K_RETURN:
             self._confirm_character_creation()
 
-    def _handle_creation_click(self, pos):
+    def _change_background_ability_increase(self, ability, delta):
+        current = self.background_ability_increases.get(ability, 0)
+        if delta > 0:
+            if (
+                sum(self.background_ability_increases.values()) >= 3
+                or current >= 2
+                or self._get_creation_ability_scores()[ability] + current >= 20
+            ):
+                return
+            self.background_ability_increases[ability] = current + 1
+        elif delta < 0 and current > 0:
+            self.background_ability_increases[ability] = current - 1
+
+    def _handle_creation_click(self, pos, button=1):
+        if button == 3 and self.creation_step != "background_abilities":
+            return
+
         scale, (ox, oy) = getattr(self, "creation_view", (1, (0, 0)))
         point = ((pos[0] - ox) / scale, (pos[1] - oy) / scale)
         for rect, action, index in getattr(self, "creation_hitboxes", []):
+            if button == 3 and action != "ability_box":
+                continue
             if rect.collidepoint(point):
                 if action == "confirm":
                     self._confirm_character_creation()
                 elif action == "cancel":
-                    if self.creation_step == "background":
+                    if self.creation_step == "background_abilities":
+                        self.creation_step = "background"
+                    elif self.creation_step == "background":
                         self.creation_step = "build"
                     else:
                         self._reset_creation_choices()
                 elif action == "background":
                     self.selected_background_index = index
+                elif action == "ability_box":
+                    ability = ABILITY_SCORE_FIELDS[index][0]
+                    background = BACKGROUND_DEFINITIONS[self.selected_background_index]
+                    if ability in background.ability_choices:
+                        self.creation_ability_focus = background.ability_choices.index(ability)
+                        delta = 1 if button == 1 else -1
+                        self._change_background_ability_increase(ability, delta)
                 else:
                     self._set_creation_option(action, index)
                 return
@@ -4426,13 +4512,18 @@ class Game:
         self.game_state             = GameState.CHARACTER_CREATION
         self.creation_step = "build"
         self.selected_background_index = 0
+        self.background_ability_background_id = None
+        self.background_ability_increases = {}
+        self.creation_ability_focus = 0
+        self.creation_ability_score_cache = {}
         self._reset_creation_choices()
         # Keep available_races / selected_race_index in sync for finalize
         self.available_races     = [r for _, _, rs in self.race_groups for r in rs]
         self.selected_race_index = 0
         self.message_log.add_message("─── CHARACTER CREATION ───", (240, 240, 240))
         self.message_log.add_message(
-            "Choose your Race, Lineage and Class, then press Enter.", (200, 200, 255)
+            "Choose your Race, Lineage and Class, then press Enter to choose a background.",
+            (200, 200, 255)
         )
 
     def finalize_race_selection(self):
@@ -4460,6 +4551,18 @@ class Game:
         """Build the player from the chosen race + class, then enter the tavern."""
         chosen_race  = self.available_races[self.selected_race_index]
         chosen_class = self.available_classes[self.selected_class_index]
+        chosen_background = BACKGROUND_DEFINITIONS[self.selected_background_index]
+        increases = self.background_ability_increases
+        if (
+            set(increases) != set(chosen_background.ability_choices)
+            or sum(increases.values()) != 3
+            or any(value < 0 or value > 2 for value in increases.values())
+        ):
+            self.message_log.add_message(
+                "Choose a valid 3-point background ability increase.", (255, 120, 100)
+            )
+            self.creation_step = "background_abilities"
+            return
  
         race_key  = chosen_race.name        # e.g. "Drow", "Hill Dwarf"
         class_key = chosen_class.__name__   # e.g. "Fighter"
@@ -4469,12 +4572,36 @@ class Game:
         )
  
         self.player = chosen_class(0, 0, player_char, self.character_name, player_color)
-        chosen_background = BACKGROUND_DEFINITIONS[self.selected_background_index]
         self.player.background_id = chosen_background.id
         self.player.background_name = chosen_background.name
         self.player.race = chosen_race
         self.player.race.apply_traits(self.player, self)
         self.player.inventory.game_instance = self
+
+        over_limit = [
+            ability for ability, increase in increases.items()
+            if getattr(self.player, ability) + increase > 20
+        ]
+        if over_limit:
+            self.message_log.add_message(
+                f"Background increases cannot raise {', '.join(a.title() for a in over_limit)} above 20.",
+                (255, 120, 100),
+            )
+            self.player = None
+            self.creation_step = "background_abilities"
+            return
+
+        for ability, increase in increases.items():
+            setattr(self.player, ability, getattr(self.player, ability) + increase)
+        self.player.background_ability_increases = dict(increases)
+        increases_text = ", ".join(
+            f"+{increase} {ability.title()}"
+            for ability, increase in increases.items()
+            if increase
+        )
+        self.message_log.add_message(
+            f"Background ability increases: {increases_text}.", (180, 220, 180)
+        )
  
         # Merge racial bonuses (avoid duplicates already added by apply_traits)
         for res in chosen_race.damage_resistances:
@@ -7044,10 +7171,10 @@ class Game:
 
             if (
                 event.type == pygame.MOUSEBUTTONDOWN
-                and event.button == 1
+                and event.button in (1, 3)
                 and self.game_state == GameState.CHARACTER_CREATION
             ):
-                self._handle_creation_click(event.pos)
+                self._handle_creation_click(event.pos, event.button)
                 return True
 
             # NEW: Handle mouse wheel scrolling for message log and game zoom
@@ -7634,7 +7761,9 @@ class Game:
                             (self.selected_class_index + 1) % len(self.available_classes)
                         )
                     elif event.key == pygame.K_RETURN:
-                        self.finalize_character_creation()
+                        self.creation_step = "background"
+                        self.game_state = GameState.CHARACTER_CREATION
+                        self._confirm_character_creation()
                         return True
                     elif event.key == pygame.K_BACKSPACE:
                         # Go back to race / lineage selection
