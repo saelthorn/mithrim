@@ -1,6 +1,7 @@
 import pygame
 import graphics
 import config
+from core.backgrounds import BACKGROUND_DEFINITIONS
 from items.items import CampfireKit, Weapon, Helmet, Armor, Boots, FocusItem, OffHand, Potion, Food, Accessory, Tools, Junk, format_price
 from world.world_map import chunk_local_to_world_position, ChunkBiome
 from entities.companions import CombatCompanion, CompanionMood, CompanionStance
@@ -1278,6 +1279,10 @@ def _cc_heading(surf, label, x, y, w, font=None):
 
 
 def render_character_creation_screen(game):
+    if getattr(game, "creation_step", "build") == "background":
+        render_background_selection_screen(game)
+        return
+
     surf = pygame.Surface(CC_SIZE)
     surf.fill((9, 7, 10))
     hitboxes = []
@@ -1388,6 +1393,75 @@ def render_character_creation_screen(game):
                  CC_TEXT, 500, 557)
 
     # Centered, only scaled down for small windows
+    sw, sh = game.screen.get_size()
+    scale = min(1.0, sw / CC_SIZE[0], sh / CC_SIZE[1])
+    size = (int(CC_SIZE[0] * scale), int(CC_SIZE[1] * scale))
+    offset = ((sw - size[0]) // 2, (sh - size[1]) // 2)
+    game.screen.fill((9, 7, 10))
+    game.screen.blit(pygame.transform.smoothscale(surf, size), offset)
+    game.creation_view = (scale, offset)
+    game.creation_hitboxes = hitboxes
+
+
+def render_background_selection_screen(game):
+    surf = pygame.Surface(CC_SIZE)
+    surf.fill((9, 7, 10))
+    hitboxes = []
+
+    title = pygame.Rect(320, 8, 360, 40)
+    _cc_frame(surf, title)
+    _blit_center(surf, _f(22, True), "CHOOSE YOUR BACKGROUND", CC_GOLD, 500, 18)
+
+    options = pygame.Rect(14, 56, 610, 472)
+    details = pygame.Rect(634, 56, 352, 472)
+    _cc_frame(surf, options)
+    _cc_frame(surf, details)
+
+    _cc_heading(surf, "ORIGINS", options.x + 20, options.y + 16, options.w - 40)
+    for index, background in enumerate(BACKGROUND_DEFINITIONS):
+        column, row_index = divmod(index, 8)
+        row = pygame.Rect(options.x + 20 + column * 292, options.y + 48 + row_index * 42, 276, 34)
+        if index == game.selected_background_index:
+            pygame.draw.rect(surf, CC_SELECT, row, border_radius=3)
+            pygame.draw.rect(surf, CC_GOLD, row, 1, border_radius=3)
+            _cc_pip(surf, CC_GOLD, row.x, row.centery)
+        _blit(surf, _f(16, True), background.name,
+              CC_BRIGHT if index == game.selected_background_index else CC_TEXT,
+              row.x + 18, row.y + 7)
+        hitboxes.append((row, "background", index))
+
+    background = BACKGROUND_DEFINITIONS[game.selected_background_index]
+    _blit(surf, _f(22, True), background.name, CC_BRIGHT, details.x + 22, details.y + 22)
+    y = details.y + 68
+    for line in _wrap(_f(15), background.description, details.w - 44):
+        _blit(surf, _f(15), line, CC_TEXT, details.x + 22, y)
+        y += 22
+    y += 24
+    _cc_heading(surf, "PERSONAL QUEST", details.x + 22, y, details.w - 44)
+    y += 30
+    for line in _wrap(_f(16, True), background.quest_title, details.w - 44):
+        _blit(surf, _f(16, True), line, CC_GOLD, details.x + 22, y)
+        y += 22
+    y += 10
+    for line in _wrap(_f(14), background.quest_intro, details.w - 44):
+        _blit(surf, _f(14), line, CC_TEXT, details.x + 22, y)
+        y += 20
+    y += 12
+    _cc_heading(surf, "FIRST LEAD", details.x + 22, y, details.w - 44)
+    y += 28
+    for line in _wrap(_f(14), background.quest_objective, details.w - 44):
+        _blit(surf, _f(14), line, CC_BRIGHT, details.x + 22, y)
+        y += 20
+
+    _cc_frame(surf, pygame.Rect(14, 536, 972, 56))
+    for label, action, bx in (("BACK", "cancel", 30), ("BEGIN", "confirm", 830)):
+        button = pygame.Rect(bx, 546, 140, 36)
+        _cc_frame(surf, button, CC_SELECT if action == "confirm" else CC_PANEL)
+        _blit_center(surf, _f(16, True), label, CC_BRIGHT, button.centerx, 556)
+        hitboxes.append((button, action, 0))
+    _blit_center(surf, _f(14), "W/S or A/D Select  |  Enter Begin  |  Esc Back",
+                 CC_TEXT, 500, 557)
+
     sw, sh = game.screen.get_size()
     scale = min(1.0, sw / CC_SIZE[0], sh / CC_SIZE[1])
     size = (int(CC_SIZE[0] * scale), int(CC_SIZE[1] * scale))

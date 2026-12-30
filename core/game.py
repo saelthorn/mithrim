@@ -306,6 +306,7 @@ from world.world_map import ChunkBiome
 
 
 from core.fov import FOV
+from core.backgrounds import BACKGROUND_DEFINITIONS, COMPANION_DEFAULT_BACKGROUNDS
 from core.ui_sidebar import draw_sidebar, handle_attack_style_click
 from core.debug_menu import DebugMenu
 from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
@@ -3749,6 +3750,8 @@ class Game:
             escort_hours=escort_hours,
             dialogue=dialogue,
         )
+        companion.background_id = "wayfarer"
+        companion.background_quest_started = False
         self.entities.append(companion)
         self.turn_order.append(companion)
         self._resort_turn_order_preserving_current()
@@ -3957,6 +3960,10 @@ class Game:
             companion_class=companion_class,
             level=getattr(source_entity, "level", 6),
         )
+        companion.background_id = COMPANION_DEFAULT_BACKGROUNDS.get(
+            companion_class.name, "wayfarer"
+        )
+        companion.background_quest_started = False
         # Racial bonuses/resistances/darkvision -- see CombatCompanion.
         # apply_race()'s docstring for why this is a separate call from
         # __init__ rather than folded into it.
@@ -4347,10 +4354,38 @@ class Game:
         self.selected_class_index = 0
 
     def _confirm_character_creation(self):
+        if self.creation_step == "background":
+            self.finalize_character_creation()
+            return
+
         self.selected_race_index = self.available_races.index(self._selected_lineage())
-        self.finalize_character_creation()
+        self.creation_step = "background"
+        self.message_log.add_message(
+            "Choose a background; it will begin your personal quest.", (200, 200, 255)
+        )
 
     def _handle_creation_key(self, key):
+        if self.creation_step == "background":
+            column, row = divmod(self.selected_background_index, 8)
+            if key in (pygame.K_UP, pygame.K_w):
+                row = (row - 1) % 8
+            elif key in (pygame.K_DOWN, pygame.K_s):
+                row = (row + 1) % 8
+            elif key in (pygame.K_LEFT, pygame.K_a):
+                column = (column - 1) % 2
+            elif key in (pygame.K_RIGHT, pygame.K_d):
+                column = (column + 1) % 2
+            elif key == pygame.K_ESCAPE:
+                self.creation_step = "build"
+                return
+            elif key == pygame.K_RETURN:
+                self.finalize_character_creation()
+                return
+            else:
+                return
+            self.selected_background_index = column * 8 + row
+            return
+
         counts = (len(self.race_groups),
                   len(self._lineages_for_group(self.selected_group_index)),
                   len(self.available_classes))
@@ -4377,13 +4412,20 @@ class Game:
                 if action == "confirm":
                     self._confirm_character_creation()
                 elif action == "cancel":
-                    self._reset_creation_choices()
+                    if self.creation_step == "background":
+                        self.creation_step = "build"
+                    else:
+                        self._reset_creation_choices()
+                elif action == "background":
+                    self.selected_background_index = index
                 else:
                     self._set_creation_option(action, index)
                 return
 
     def start_character_creation(self):
         self.game_state             = GameState.CHARACTER_CREATION
+        self.creation_step = "build"
+        self.selected_background_index = 0
         self._reset_creation_choices()
         # Keep available_races / selected_race_index in sync for finalize
         self.available_races     = [r for _, _, rs in self.race_groups for r in rs]
@@ -4427,6 +4469,9 @@ class Game:
         )
  
         self.player = chosen_class(0, 0, player_char, self.character_name, player_color)
+        chosen_background = BACKGROUND_DEFINITIONS[self.selected_background_index]
+        self.player.background_id = chosen_background.id
+        self.player.background_name = chosen_background.name
         self.player.race = chosen_race
         self.player.race.apply_traits(self.player, self)
         self.player.inventory.game_instance = self
@@ -4475,6 +4520,7 @@ class Game:
         # overworld chunk and drop the player inside a tavern building there.
         self.generate_overworld_map(chunk_coord=self._find_safe_starting_chunk((0, -1))) 
         self._spawn_player_in_starting_tavern()
+        self.stories.start_background_quest(chosen_background.id, self.player)
 
     def _spawn_player_in_starting_tavern(self):
         """

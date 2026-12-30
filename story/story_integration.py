@@ -42,14 +42,15 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from story.story_framework import StoryManager
-from story.trigger_system import TriggerSystem, TriggerType
+from story.story_framework import StoryEvent, StoryManager
+from story.trigger_system import TriggerRule, TriggerSystem, TriggerType
 from story.story_queue_manager import StoryQueueManager
 from story.story_failure_system import StoryFailureManager, WorldScarRegistry
 from story.story_chain_system import StoryChainManager
 from world.world_time import WorldTimeManager, TimeUnit
 from world.world_map import chunk_local_to_world_position
 from story.story_content_loader import StoryContentLoader, DialogueLibrary
+from core.backgrounds import BACKGROUNDS_BY_ID
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +223,7 @@ class StorySystems:
 
     def __init__(self, game: Any, content_root: Optional[str] = None):
         self.game = game
+        self._background_quest_serial = 0
 
         self.trigger_system = TriggerSystem()
         self.story_manager = StoryManager(trigger_system=self.trigger_system)
@@ -345,6 +347,89 @@ class StorySystems:
 
     def fire_talk(self, npc: Any, instigator: Any = None, **data: Any) -> None:
         self.trigger_system.fire(TriggerType.TALK_NPC, target=npc, instigator=instigator, **data)
+        recruited = getattr(self.game, "combat_companions", [])
+        escorts = getattr(self.game, "companions", [])
+        if (
+            (npc in recruited or npc in escorts)
+            and getattr(npc, "background_id", None)
+            and not getattr(npc, "background_quest_started", False)
+        ):
+            self.start_background_quest(npc.background_id, npc, is_companion=True)
+
+    def start_background_quest(self, background_id: str, owner: Any, is_companion: bool = False):
+        """Start a background story with a temporary talk-to-advance test loop."""
+        background = BACKGROUNDS_BY_ID.get(background_id)
+        if background is None:
+            raise ValueError(f"Unknown character background: {background_id!r}")
+
+        existing_id = getattr(owner, "background_quest_id", None)
+        existing_story = self.story_manager.get_story(existing_id) if existing_id else None
+        if existing_story is not None and existing_story.state.value == "active":
+            return self.story_manager.get_director(existing_id)
+
+        self._background_quest_serial += 1
+        role = "companion" if is_companion else "player"
+        story_id = f"background_{role}_{self._background_quest_serial}_{background.id}"
+        director = self.story_manager.create_story(story_id=story_id, stage_count=2)
+        story = director.story
+        story.set_flag("background_id", background.id)
+        story.set_flag("background_name", background.name)
+        story.set_flag("quest_title", background.quest_title)
+        story.set_flag("quest_intro", background.quest_intro)
+        story.set_flag("background_first_lead", background.quest_objective)
+        story.set_flag("owner_name", getattr(owner, "name", "Unknown"))
+        story.set_flag("is_companion_quest", is_companion)
+
+        objectives = (
+            "Talk to any character once to advance this test quest.",
+            "Defeat an enemy to complete this test quest.",
+        )
+        story.set_flag("quest_objectives", objectives)
+        story.set_flag("quest_objective", objectives[0])
+        story.add_trigger_rule(TriggerRule(
+            trigger_type=TriggerType.TALK_NPC,
+            min_stage=0,
+            max_stage=0,
+            rule_id=f"{story_id}_first_conversation",
+        ))
+        story.add_trigger_rule(TriggerRule(
+            trigger_type=TriggerType.KILL_NPC,
+            min_stage=1,
+            max_stage=1,
+            rule_id=f"{story_id}_defeat_enemy",
+        ))
+
+        def _on_stage_advanced(active_story: Any, stage: int, **_: Any) -> None:
+            objective = objectives[stage]
+            active_story.set_flag("quest_objective", objective)
+            log = getattr(self.game, "message_log", None)
+            if log is not None:
+                log.add_message(f"Quest updated: {objective}", (180, 220, 180))
+
+        def _on_completed(completed_story: Any, **_: Any) -> None:
+            log = getattr(self.game, "message_log", None)
+            if log is not None:
+                log.add_message(
+                    f"Personal quest complete: {background.quest_title}.",
+                    (220, 190, 130),
+                )
+            self.execution_context.reward_xp(25)
+
+        director.on(StoryEvent.STAGE_ADVANCED, _on_stage_advanced)
+        director.on(StoryEvent.STORY_COMPLETED, _on_completed)
+        if not director.start():
+            raise RuntimeError(f"Could not start background quest {story_id!r}")
+
+        owner.background_quest_id = story_id
+        owner.background_quest_started = True
+        log = getattr(self.game, "message_log", None)
+        if log is not None:
+            title = f"{getattr(owner, 'name', 'Your past')}: {background.quest_title}" if is_companion else background.quest_title
+            log.add_message(f"Personal quest started: {title}.", (220, 190, 130))
+            log.add_message(background.quest_intro, (200, 200, 255))
+            log.add_message(f"First lead: {background.quest_objective}", (180, 220, 180))
+            log.add_message(objectives[0], (180, 220, 180))
+        return director
 
     def fire_kill(self, npc: Any, instigator: Any = None, **data: Any) -> None:
         self.trigger_system.fire(TriggerType.KILL_NPC, target=npc, instigator=instigator, **data)
