@@ -419,7 +419,7 @@ class ZarielTiefling(Tiefling):
 
     def __init__(self):
         super().__init__(
-            name="Zariel Tiefling",
+            name="Zariel",
             description=(
                 "Battle-scarred descendants of infernal warlords.  "
                 "Their blood burns with hellfire and conquest."
@@ -453,7 +453,7 @@ class LevistusTiefling(Tiefling):
 
     def __init__(self):
         super().__init__(
-            name="Levistus Tiefling",
+            name="Levistus",
             description=(
                 "Tieflings touched by the frozen hells.  "
                 "Cold mist follows their every step."
@@ -484,7 +484,7 @@ class DispaterTiefling(Tiefling):
 
     def __init__(self):
         super().__init__(
-            name="Dispater Tiefling",
+            name="Dispater",
             description=(
                 "Cunning infernal schemers gifted with shadow magic "
                 "and unnatural perception."
@@ -512,7 +512,7 @@ class MephistophelesTiefling(Tiefling):
 
     def __init__(self):
         super().__init__(
-            name="Mephistopheles Tiefling",
+            name="Mephistopheles",
             description=(
                 "Infernal descendants infused with unstable arcane flame "
                 "and forbidden magical knowledge."

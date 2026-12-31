@@ -629,8 +629,8 @@ def _generate_plus_shaped_room(game_map, room_min_size, room_max_size, region_x1
     
     # Dimensions for plus-shaped room
     h_w = randint(max(8, room_min_size), room_max_size + 2)      # horizontal bar width (full extent)
-    h_h = randint(3, 5)                                           # horizontal bar height (thin)
-    v_w = randint(3, 5)                                           # vertical bar width (thin)
+    h_h = randint(3, 5)                                          # horizontal bar height (thin)
+    v_w = randint(3, 5)                                          # vertical bar width (thin)
     v_h = randint(max(8, room_min_size), room_max_size + 2)      # vertical bar height (full extent)
     
     try:

@@ -4946,8 +4946,14 @@ class Game:
         self.fov = chunk["fov"]
 
         if spawn_pos is not None:
+            # Chunk-edge coordinates preserve continuity when both chunks have
+            # land at the boundary. Coastal/ocean chunks can put water there,
+            # though, so validate the requested tile before placing the player.
             self.overworld_player_pos = spawn_pos
         elif entering_new_chunk or self.overworld_player_pos is None:
+            self.overworld_player_pos = self._find_overworld_start_position()
+
+        if not self._is_safe_overworld_spawn(*self.overworld_player_pos):
             self.overworld_player_pos = self._find_overworld_start_position()
 
         self.player.x, self.player.y = self.overworld_player_pos
@@ -5063,7 +5069,7 @@ class Game:
         self.chunk_transition_alpha = 0
 
     def _find_overworld_start_position(self):
-        """Find an open, dry, non-mountain tile nearest the center of the current overworld chunk."""
+        """Find the nearest walkable, dry tile in the current overworld chunk."""
         from world.tile import grass, ground, tall_grass, clearing, meadow, flower_field
 
         width, height = self.game_map.width, self.game_map.height
@@ -5076,6 +5082,11 @@ class Game:
             tile = self.game_map.tiles[y][x]
             return tile in preferred_tiles and not is_water_tile(tile)
 
+        def is_any_safe_tile(x, y):
+            if not self.game_map.is_walkable(x, y):
+                return False
+            return not is_water_tile(self.game_map.tiles[y][x])
+
         for radius in range(max(width, height)):
             for dx in range(-radius, radius + 1):
                 for dy in range(-radius, radius + 1):
@@ -5084,7 +5095,25 @@ class Game:
                         if is_safe_start_tile(x, y):
                             return x, y
 
-        return center_x, center_y  # Fallback — shouldn't happen on a real map
+        # Some generated chunks have no preferred grass/clearing tile near
+        # their center (for example, a coast dominated by roads or other dry
+        # terrain). Search every tile for any walkable dry alternative before
+        # considering the chunk unusable.
+        for y in range(height):
+            for x in range(width):
+                if is_any_safe_tile(x, y):
+                    return x, y
+
+        raise RuntimeError(
+            f"Overworld chunk {self.overworld_chunk_coord} has no walkable dry tile for player spawn"
+        )
+
+    def _is_safe_overworld_spawn(self, x, y):
+        """Return whether a chunk-local coordinate is a valid player spawn."""
+        if not (0 <= x < self.game_map.width and 0 <= y < self.game_map.height):
+            return False
+        tile = self.game_map.tiles[y][x]
+        return self.game_map.is_walkable(x, y) and not is_water_tile(tile)
 
     def _find_safe_starting_chunk(self, preferred_coord=(0, -1), max_radius=12):
         """
@@ -11789,9 +11818,9 @@ class Game:
                     # Monsters keep the direction of their latest horizontal
                     # step; vertical movement leaves their facing unchanged.
                     flip_x = False
-                    if entity == self.player or isinstance(entity, (EscortCompanion, CombatCompanion, AnimalCompanion)):
+                    if entity == self.player:
                         flip_x = not self.player.facing_right
-                    elif isinstance(entity, (Monster, TownNPC)):
+                    elif isinstance(entity, (Monster, TownNPC, EscortCompanion, CombatCompanion, AnimalCompanion)):
                         previous_x = getattr(entity, '_render_last_x', None)
                         if previous_x is None:
                             entity._render_facing_right = entity.x <= self.player.x
