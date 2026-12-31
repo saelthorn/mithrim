@@ -2380,7 +2380,7 @@ class Cleric(Player):
         self.armor_class = self._calculate_ac()
 
         # Class-specific weapon and armor proficiencies
-        self.class_weapon_proficiencies = ["Mace", "Warhammer", "Flail", "Quarterstaff", "Light Hammer"]  # Clerics typically use these
+        self.class_weapon_proficiencies = ["Mace", "Warhammer", "Flail", "Quarterstaff", "Hammer"]  # Clerics typically use these
         self.class_armor_proficiencies = ["Light", "Medium", "Shield"]  # Clerics can wear light and medium armor, and use shields
 
         self.weapon_proficiencies = self.class_weapon_proficiencies.copy()

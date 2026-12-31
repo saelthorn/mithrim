@@ -496,8 +496,8 @@ FIGHTER = CompanionClass(
         "DEX": False, "INT": False, 
         "WIS": False, "CHA": False,
     },    
-    weapon_proficiencies=["Shortsword", "Longsword", "Dagger", "Mace", "Warhammer", "Hammer", "Quarterstaff", "Battleaxe", "Flail", "Rapier", "Polearm", "Bow"],
-    armor_proficiencies=["Light", "Medium", "Heavy"],
+    weapon_proficiencies=["Battleaxe", "Handaxe", "Light Hammer", "Warhammer", "Hammer", "Shortsword", "Longsword", "Dagger", "Mace", "Flail", "Rapier", "Polearm"],
+    armor_proficiencies=["Light", "Medium", "Heavy", "Shield"],
     damage_type="slashing",
     attack_range=1,
     
@@ -525,8 +525,8 @@ RANGER = CompanionClass(
         "CON": False, "INT": False, 
         "WIS": False, "CHA": False,
     },    
-    weapon_proficiencies=["Shortbow", "Longbow", "Hand Crossbow", "Dagger"],
-    armor_proficiencies=["Light"],
+    weapon_proficiencies=["Longbow", "Shortbow", "Shortsword", "Longsword", "Dagger"],
+    armor_proficiencies=["Light", "Medium"],
     damage_type="piercing",
     attack_range=6,
     ammo_item_name="Arrow",
@@ -554,8 +554,8 @@ ROGUE = CompanionClass(
         "STR": False, "CON": False, 
         "WIS": False, "CHA": False,
     },    
-    weapon_proficiencies=["Dagger", "Shortsword", "Rapier", "Shortbow"],
-    armor_proficiencies=["Light", "Medium"],
+    weapon_proficiencies=["Dagger", "Shortsword", "Rapier", "Hand Crossbow"],
+    armor_proficiencies=["Light"],
     damage_type="piercing",
     attack_range=1,    
     abilities = {}
@@ -586,7 +586,7 @@ WIZARD = CompanionClass(
         "STR": False, "DEX": False, 
         "CON": False, "CHA": False,
     },
-    weapon_proficiencies=["Quarterstaff", "Dagger"],
+    weapon_proficiencies=["Quarterstaff", "Dagger", "Orb"],
     armor_proficiencies=["Light"],
     damage_type="magic",
     attack_range=5,    
@@ -619,7 +619,7 @@ CLERIC = CompanionClass(
         "CON": False, "INT": False,
     },
     weapon_proficiencies=["Mace", "Hammer", "Warhammer", "Quarterstaff", "Flail", "Dagger"],
-    armor_proficiencies=["Light", "Medium"],
+    armor_proficiencies=["Light", "Medium", "Shield"],
     damage_type="bludgeoning",
     attack_range=1,    
     abilities = {}
@@ -2019,6 +2019,7 @@ class CombatCompanion(SummonedEntity):
             item for item in game_instance.game_map.items_on_ground
             if isinstance(item, Item)
             and (not isinstance(item, chest_types) or not getattr(item, "opened", False))
+            and (isinstance(item, chest_types) or self._should_collect_item(item))
             and _chebyshev_distance(self.x, self.y, item.x, item.y) <= self.AMMO_PICKUP_RADIUS
             and _chebyshev_distance(self.owner.x, self.owner.y, item.x, item.y) <= self.LEASH_DISTANCE
         ]
@@ -2031,7 +2032,7 @@ class CombatCompanion(SummonedEntity):
             name = getattr(item, "name", "").lower()
             if isinstance(item, chest_types):
                 return -1
-            if name == "arrow":
+            if self._category_of(item, WEAPON_CATEGORIES) == "Ammunition":
                 return 0
             if isinstance(item, Food):
                 return 1
@@ -2041,6 +2042,20 @@ class CombatCompanion(SummonedEntity):
             candidates,
             key=lambda item: (priority(item), _chebyshev_distance(self.x, self.y, item.x, item.y)),
         )
+
+    def _should_collect_item(self, item):
+        """Food and ammunition are universal pickups; other gear must
+        match this companion's class proficiency and combat style."""
+        if isinstance(item, Food):
+            return True
+        if self._category_of(item, WEAPON_CATEGORIES) == "Ammunition":
+            return True
+
+        slot = self.equipment_slot_for(item)
+        if slot is None:
+            return False
+        usable, _reason = self.check_equip(item)
+        return usable is not None and self.is_proficient_with(item)
 
     def _collect_spent_ammo(self, game_map, game_instance):
         """
