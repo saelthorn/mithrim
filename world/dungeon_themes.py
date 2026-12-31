@@ -160,7 +160,7 @@ GOBLIN_HIDEOUT_THEME = register_theme(DungeonTheme(
             "Goblin Warrens",
             centerpiece="cavern",
             room_props=(
-                tile.crate, tile.barrel, tile.hay, tile.bones,
+                tile.crate, tile.barrel, tile.dungeon_cauldron, tile.bones,
                 tile.rubble, tile.rubble, tile.cob_web,
             ),
             prop_chance=0.2,
@@ -169,7 +169,7 @@ GOBLIN_HIDEOUT_THEME = register_theme(DungeonTheme(
         2: DungeonFloorProfile(
             "Chieftain's Den",
             centerpiece="cavern",
-            room_props=(tile.crate, tile.barrel, tile.bones, tile.fresh_bones, tile.rubble, tile.hay),
+            room_props=(tile.crate, tile.barrel, tile.bones, tile.fresh_bones, tile.rubble, tile.dungeon_cauldron),
             prop_chance=0.2,
             room_dressers=(("goblin_camp", 1, 0.5),),
         ),
@@ -302,14 +302,14 @@ ORC_STRONGHOLD_THEME = register_theme(DungeonTheme(
         1: DungeonFloorProfile(
             "Gatehouse",
             centerpiece="arena",
-            room_props=(tile.crate, tile.barrel, tile.bones, tile.rubble, tile.hay, tile.rubble),
+            room_props=(tile.crate, tile.barrel, tile.bones, tile.rubble, tile.dungeon_cauldron, tile.rubble),
             prop_chance=0.18,
             room_dressers=(("war_barracks", 2, 0.7),),
         ),
         2: DungeonFloorProfile(
             "Barracks",
             centerpiece="arena",
-            room_props=(tile.crate, tile.barrel, tile.bones, tile.hay, tile.rubble),
+            room_props=(tile.crate, tile.barrel, tile.bones, tile.dungeon_cauldron, tile.rubble),
             prop_chance=0.2,
             room_dressers=(("war_barracks", 2, 0.8),),
         ),
@@ -404,7 +404,7 @@ BANDIT_FORT_THEME = register_theme(DungeonTheme(
         2: DungeonFloorProfile(
             "Gang Quarters",
             centerpiece="feast_hall",
-            room_props=(tile.crate, tile.barrel, tile.bones, tile.rubble, tile.hay),
+            room_props=(tile.crate, tile.barrel, tile.bones, tile.rubble, tile.dungeon_cauldron),
             prop_chance=0.2,
             room_dressers=(("bandit_den", 2, 0.7),),
         ),

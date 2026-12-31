@@ -2041,6 +2041,7 @@ class CombatCompanion(SummonedEntity):
         candidates = [
             item for item in game_instance.game_map.items_on_ground
             if isinstance(item, Item)
+            and not getattr(item, "dropped_by_player", False)
             and (not isinstance(item, chest_types) or not getattr(item, "opened", False))
             and (isinstance(item, chest_types) or self._should_collect_item(item))
             and _chebyshev_distance(self.x, self.y, item.x, item.y) <= self.AMMO_PICKUP_RADIUS

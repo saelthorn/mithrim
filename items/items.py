@@ -107,6 +107,7 @@ class Item:
         # Place on map at dropper's position
         self.x = dropper.x
         self.y = dropper.y
+        self.dropped_by_player = dropper is getattr(game_instance, "player", None)
         game_instance.game_map.items_on_ground.append(self)
         game_instance.update_fov() # Update FOV to show dropped item
 

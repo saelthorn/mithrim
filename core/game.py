@@ -3047,6 +3047,29 @@ class Game:
                 spawn_candidates.append((x, y))
         return spawn_candidates
 
+    def _filter_world_encounter_spawn_candidates(self, candidates):
+        """Keep only tiles that are still walkable and unoccupied at spawn time.
+
+        Encounter stages can hold a candidate list while their menu is open.
+        Rechecking it before placement prevents a companion or other entity
+        that moved in the meantime from sharing a tile with a new encounter
+        monster or victim.
+        """
+        occupied = {(self.player.x, self.player.y)}
+        occupied.update(
+            (entity.x, entity.y)
+            for entity in self.entities
+            if getattr(entity, "alive", True)
+        )
+        return [
+            (x, y) for x, y in candidates
+            if (x, y) not in occupied
+            and 0 <= x < self.game_map.width
+            and 0 <= y < self.game_map.height
+            and self.game_map.is_walkable(x, y)
+            and not is_water_tile(self.game_map.tiles[y][x])
+        ]
+
     def _spawn_world_encounter_wave_monsters(self, wave, group_id):
         """
         Spawns one follow-up wave's monsters (see _normalize_world_
@@ -3117,7 +3140,10 @@ class Game:
         Band" doesn't start a fight on its own. Left as each class's own
         default disposition otherwise.
         """
-        spawn_candidates = self._world_encounter_stage_spawn_candidates
+        spawn_candidates = self._filter_world_encounter_spawn_candidates(
+            self._world_encounter_stage_spawn_candidates
+        )
+        self._world_encounter_stage_spawn_candidates = spawn_candidates
         if not spawn_candidates:
             return []
 
@@ -3284,6 +3310,7 @@ class Game:
         EncounterVictim.combat_resolved() can tell once they're all dead,
         which is what unlocks freeing/rewarding the victim (F key).
         """
+        spawn_candidates = self._filter_world_encounter_spawn_candidates(spawn_candidates)
         preset = scenario.get("victim_data")
         if preset is None or not spawn_candidates:
             return []
@@ -8571,6 +8598,7 @@ class Game:
             self.player.update_holy_symbol_abilities()
             self.selected_inventory_item.x = self.player.x
             self.selected_inventory_item.y = self.player.y
+            self.selected_inventory_item.dropped_by_player = True
             self.game_map.items_on_ground.append(self.selected_inventory_item)
             self.message_log.add_message(f"You drop the {self.selected_inventory_item.name}.", self.selected_inventory_item.color)
             action_taken_in_menu = True
@@ -10500,22 +10528,10 @@ class Game:
         sy    = (config.SCREEN_HEIGHT   - H) // 2
 
         # Dark semi-transparent background
-        bg = pygame.Surface((W, H), pygame.SRCALPHA)
-        bg.fill((10, 8, 14, 220))
-        self.screen.blit(bg, (sx, sy))
-
-        # Warm gold border, matching the Innkeeper NPC's own tile color
-        pygame.draw.rect(self.screen, (255, 215, 120), (sx, sy, W, H), 2, border_radius=4)
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
 
         # Title
-        title_surf = font_title.render(f"  {innkeeper.name}", True, (255, 215, 120))
-        self.screen.blit(title_surf, (sx + PAD, sy + PAD))
-
-        # Divider
-        pygame.draw.line(
-            self.screen, (60, 60, 75),
-            (sx + PAD, sy + PAD + 22), (sx + W - PAD, sy + PAD + 22)
-        )
+        _cc_heading(self.screen, innkeeper.name.upper(), sx + PAD, sy + PAD, W - PAD * 2, font_title)
 
         food_count = len(innkeeper.items_for_sale)
         food_sub = (
@@ -11126,18 +11142,14 @@ class Game:
         sy = (config.SCREEN_HEIGHT   - H) // 2
 
         # ── Background + double border ────────────────────────────────────
-        bg = pygame.Surface((W, H), pygame.SRCALPHA)
-        bg.fill((12, 9, 18, 235))
-        self.screen.blit(bg, (sx, sy))
-        pygame.draw.rect(self.screen, (120, 100, 40), (sx, sy, W, H), 1, border_radius=6)
-        pygame.draw.rect(self.screen, (200, 165, 70), (sx + 2, sy + 2, W - 4, H - 4), 1, border_radius=5)
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
 
         # ── Title row ─────────────────────────────────────────────────────
         cur_y      = sy + PAD
-        title_surf = font_title.render(f"  {merchant.name}", True, (255, 220, 90))
         gold_text  = f"{self.player.gold}g {self.player.silver}s {self.player.copper}c"
         gold_surf  = font_body.render(gold_text, True, (220, 190, 60))
-        self.screen.blit(title_surf, (sx + PAD, cur_y))
+        heading_w = W - PAD * 3 - gold_surf.get_width()
+        _cc_heading(self.screen, merchant.name.upper(), sx + PAD, cur_y, heading_w, font_title)
         self.screen.blit(gold_surf,  (sx + W - gold_surf.get_width() - PAD, cur_y + 2))
         cur_y += font_title.get_linesize() + 4
 
@@ -12677,16 +12689,23 @@ class Game:
             source_x, source_y = getattr(source, "x", None), getattr(source, "y", None)
         else:
             source_x = source_y = None
-        if (source_x is not None and source_y is not None
-                and max(abs(self.player.x - source_x), abs(self.player.y - source_y)) > 1):
+        chest_types = (Chest, IndoorChest, OutdoorChest)
+        source_is_chest = isinstance(source, chest_types)
+        in_range = (
+            source_x is not None and source_y is not None
+            and max(abs(self.player.x - source_x), abs(self.player.y - source_y)) <= 1
+        )
+        if source_x is not None and source_y is not None and not in_range:
             self.loot_storage_title = None
             self.loot_storage_items = []
-            self.loot_storage_source = None
+            if not source_is_chest:
+                self.loot_storage_source = None
+        elif source_is_chest and in_range and source.opened and not self.loot_storage_title:
+            self.show_loot_storage("Chest storage", source.contents, source)
 
         ground_items = [item for item in self.game_map.items_on_ground
                         if item.x == self.player.x and item.y == self.player.y
                         and not isinstance(item, (Monster, NPC, Altar, Chest, IndoorChest, OutdoorChest))]
-        chest_types = (Chest, IndoorChest, OutdoorChest)
         if ground_items and not isinstance(self.loot_storage_source, chest_types):
             self.show_loot_storage("Ground items", ground_items, (self.player.x, self.player.y))
         if not self.loot_storage_title:
