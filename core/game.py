@@ -7991,7 +7991,7 @@ class Game:
                             # --- MODIFIED START ---
                             # Prioritize picking up items at player's feet
                             if self.interaction_mode == InteractionMode.INTERACT:
-                                if self.handle_item_pickup():
+                                if self.handle_item_pickup(take_immediately=True):
                                     return True
                                 self.message_log.add_message("There's nothing here to grab.", (150, 150, 150))
                                 return True
@@ -8479,8 +8479,8 @@ class Game:
         elif is_potion and self.player.quick_bar.get('e') is None:
             self.player.equip_to_quick_bar(item, 'e', self)
 
-    def handle_item_pickup(self, position=None):
-        """Open a ground pile in the loot grid; items are taken by clicking slots."""
+    def handle_item_pickup(self, position=None, take_immediately=False):
+        """Open a ground pile, or pick its first item up immediately when requested."""
         x, y = position if position is not None else (self.player.x, self.player.y)
         items_at_player_pos = [
             item for item in self.game_map.items_on_ground
@@ -8495,7 +8495,8 @@ class Game:
                 return False # Altars are not picked up, they are interacted with in place
             if isinstance(item_to_pick_up, NPC):
                 return False 
-            
+            if take_immediately:
+                return self._collect_ground_item(item_to_pick_up)
             self.show_loot_storage("Ground items", items_at_player_pos, (x, y))
             return True
         else:
@@ -10864,12 +10865,7 @@ class Game:
         sx = (config.GAME_AREA_WIDTH - W) // 2
         sy = (config.SCREEN_HEIGHT   - H) // 2
 
-        # Dark semi-transparent background, same palette as the choice popup
-        bg = pygame.Surface((W, H), pygame.SRCALPHA)
-        bg.fill((10, 8, 14, 220))
-        self.screen.blit(bg, (sx, sy))
-
-        pygame.draw.rect(self.screen, (150, 140, 190), (sx, sy, W, H), 2, border_radius=4)
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
 
         # Wrapped discovery text
         y = sy + PAD
@@ -10920,11 +10916,7 @@ class Game:
         sx = (config.GAME_AREA_WIDTH - W) // 2
         sy = (config.SCREEN_HEIGHT   - H) // 2
 
-        bg = pygame.Surface((W, H), pygame.SRCALPHA)
-        bg.fill((10, 8, 14, 220))
-        self.screen.blit(bg, (sx, sy))
-
-        pygame.draw.rect(self.screen, self._monster_ambient_color, (sx, sy, W, H), 2, border_radius=4)
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
 
         y = sy + PAD
         for line in lines:
@@ -11054,17 +11046,10 @@ class Game:
         sx        = (config.GAME_AREA_WIDTH - W) // 2
         sy        = (config.SCREEN_HEIGHT   - H) // 2
 
-        # Dark semi-transparent background
-        bg = pygame.Surface((W, H), pygame.SRCALPHA)
-        bg.fill((10, 8, 14, 220))
-        self.screen.blit(bg, (sx, sy))
-
-        # Pale border, distinct from the chest menu's steel-gray
-        pygame.draw.rect(self.screen, (150, 140, 190), (sx, sy, W, H), 2, border_radius=4)
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
 
         # Title
-        title_surf = font_title.render(title, True, (200, 190, 230))
-        self.screen.blit(title_surf, (sx + PAD, sy + PAD))
+        _cc_heading(self.screen, title.strip().upper(), sx + PAD, sy + PAD, W - PAD * 2, font_title)
 
         # Divider
         pygame.draw.line(
@@ -12640,18 +12625,8 @@ class Game:
             self.loot_storage_items = []
             return
         elif isinstance(self.loot_storage_source, tuple):
-            if not item.on_pickup(self.player, self):
+            if not self._collect_ground_item(item):
                 return
-            if item in self.game_map.items_on_ground:
-                self.game_map.items_on_ground.remove(item)
-            self._auto_equip_quick_bar(item)
-            self.player.update_throw_knife_ability()
-            self.player.update_arrow_shot_ability()
-            self.player.update_spellbook_abilities()
-            self.player.update_thieves_tools_ability()
-            self.player.update_guard_ability()
-            self.player.update_holy_symbol_abilities()
-            self.update_fov()
         else:
             chest = self.loot_storage_source
             if not self.player.inventory.add_item(item):
@@ -12661,6 +12636,22 @@ class Game:
             item.owner = self.player
             self.message_log.add_message(f"You take the {item.name}.", (150, 255, 180))
         self.loot_storage_items = self._current_loot_storage_items()
+
+    def _collect_ground_item(self, item):
+        """Apply the existing immediate ground-pickup behavior to one item."""
+        if not item.on_pickup(self.player, self):
+            return False
+        if item in self.game_map.items_on_ground:
+            self.game_map.items_on_ground.remove(item)
+        self.player.update_throw_knife_ability()
+        self.player.update_arrow_shot_ability()
+        self.player.update_spellbook_abilities()
+        self.player.update_thieves_tools_ability()
+        self.player.update_guard_ability()
+        self.player.update_holy_symbol_abilities()
+        self._auto_equip_quick_bar(item)
+        self.update_fov()
+        return True
 
     def _current_loot_storage_items(self):
         source = self.loot_storage_source
@@ -12714,6 +12705,7 @@ class Game:
         font = pygame.font.SysFont("consolas", 14, bold=True)
         _cc_heading(self.screen, self.loot_storage_title[:18].upper(), x + pad, y + 8, width - pad * 2, font)
         self._loot_storage_slot_rects = {}
+        count_font = pygame.font.SysFont("consolas", 10, bold=True)
         for index in range(9):
             col, row = index % 3, index // 3
             sx = x + pad + col * (cell + gap)
@@ -12728,12 +12720,25 @@ class Game:
                     # Pickpocket loot is represented as a small coin icon.
                     pygame.draw.circle(self.screen, (205, 164, 62), rect.center, 12)
                     pygame.draw.circle(self.screen, (245, 216, 125), rect.center, 8, 2)
+                    quantity = self.loot_storage_source.get("gold", 0) if isinstance(self.loot_storage_source, dict) else 0
                 else:
                     try:
                         icon = graphics.get_tile_surface(item.char, tile_size=30)
                         self.screen.blit(icon, icon.get_rect(center=rect.center))
                     except (AttributeError, RuntimeError):
                         pygame.draw.rect(self.screen, getattr(item, "color", (200, 200, 200)), rect.inflate(-12, -12))
+                    quantity = getattr(item, "count", 1)
+                if quantity > 1:
+                    badge_text = f"x{quantity}"
+                    badge = count_font.render(badge_text, True, (245, 225, 180))
+                    badge_rect = pygame.Rect(
+                        rect.right - badge.get_width() - 3,
+                        rect.bottom - badge.get_height() - 2,
+                        badge.get_width() + 3,
+                        badge.get_height() + 1,
+                    )
+                    pygame.draw.rect(self.screen, (20, 14, 18), badge_rect)
+                    self.screen.blit(badge, (badge_rect.x + 1, badge_rect.y))
 
     def draw_minimap(self):
         # Only rebuild the minimap surface when something relevant actually
