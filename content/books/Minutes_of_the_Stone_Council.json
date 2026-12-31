@@ -1,0 +1,15 @@
+{
+  "id": "minutes_of_the_stone_council",
+  "name": "Minutes of the Stone Council",
+  "char": "bk",
+  "color": [105, 100, 125],
+  "description": "A copied record of a council meeting, annotated in a later hand.",
+  "price": 110,
+  "paragraphs": [
+    "The council met beneath the western hall because the upper chamber had cracked again. Master Halen proposed abandoning the old foundations. Warden Sera objected that the foundations were older than the city and had held through worse than a crack.",
+    "A mason was sent below to inspect the supports. He returned with dust on his sleeves and said the stone was sound. When asked why he looked frightened, he replied that he had heard knocking from the other side.",
+    "The official minutes record no further discussion. In the margin, someone has written: We heard it too."
+  ],
+  "loot_tiers": ["tier_2"],
+  "reward_xp": 100
+}

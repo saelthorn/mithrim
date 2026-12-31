@@ -1,0 +1,15 @@
+{
+  "id": "last_lantern_at_blackmere",
+  "name": "The Last Lantern at Blackmere",
+  "char": "bk",
+  "color": [65, 85, 120],
+  "description": "A water-warped account of a watch kept beside the old marsh.",
+  "price": 180,
+  "paragraphs": [
+    "On the fourth night, the lanterns appeared across the mere. There were six of them, spaced like the windows of a house, though no house has stood there since my grandfather was a boy.",
+    "I rang the watch bell. The sound went out over the water and came back from beneath the bank. The horses broke their tethers. By dawn, the lights had drawn nearer, and the water stood perfectly still despite the wind.",
+    "The captain ordered us to leave the post. I was the last to go. Just before sunrise, a seventh light appeared behind me on the road, where my own lantern had been hanging."
+  ],
+  "loot_tiers": ["tier_3"],
+  "reward_xp": 150
+}

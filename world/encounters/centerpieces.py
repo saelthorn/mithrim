@@ -111,9 +111,11 @@ def _place_item(game_map, hub, x, y, template, stairs_positions):
     if any(item.x == x and item.y == y for item in game_map.items_on_ground):
         return False
 
-    from items.items import clone_item
+    from items.items import claim_unique_item
 
-    item = clone_item(template)
+    item = claim_unique_item(template)
+    if item is None:
+        return False
     item.x, item.y = x, y
     game_map.items_on_ground.append(item)
     return True

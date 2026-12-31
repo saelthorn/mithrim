@@ -5,7 +5,7 @@ from entities.base_entity import NPC
 from entities.town_npcs import OwlbearCub, TownNPC, Innkeeper, Shopkeeper, Townsfolk, Blacksmith, Priest
 from entities.monster import GiantRat, Goblin, Skeleton, Wolf, Orc, GoblinArcher, Cultist
 from entities.companions import RACE_CLASS_VISUALS, FIGHTER, RANGER, ROGUE, WIZARD, CLERIC
-from items.items import Chest, Book, IndoorChest, OutdoorChest, LockedChest, CampfireKit, BOOKS_CONTENT_ROOT, generate_random_loot, generate_locked_loot, get_book, clone_item
+from items.items import Chest, Book, IndoorChest, OutdoorChest, LockedChest, CampfireKit, BOOKS_CONTENT_ROOT, generate_random_loot, generate_locked_loot, get_book, clone_item, claim_unique_item
 
 from world.tile import (
     ground, grass, road, tall_grass, wall, tavern_floor, floor, bar_counter_two, bar_counter_three, bar_counter_four, 
@@ -274,7 +274,9 @@ def _spawn_book(book_id):
         template = get_book(book_id)
         if template is None:
             return None
-        book = clone_item(template)
+        book = claim_unique_item(template)
+        if book is None:
+            return None
         book.x, book.y = x, y
         return book
     return spawn

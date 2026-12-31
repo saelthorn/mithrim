@@ -1,0 +1,15 @@
+{
+  "id": "keepers_of_the_waystones",
+  "name": "Keepers of the Waystones",
+  "char": "bk",
+  "color": [100, 115, 130],
+  "description": "A small handbook carried by the old road wardens.",
+  "price": 35,
+  "paragraphs": [
+    "A waystone is not a landmark. It is a promise between travelers: the road continues, and someone has passed this way before you. Keep the face clear of moss and the cuts legible. A lost road is often only a forgotten one.",
+    "At dusk, count the stones behind you before counting those ahead. If the number changes, leave the road and wait for morning. No warden has ever found a good reason to follow a stone that was not there at noon.",
+    "The eastern markers were moved after the winter of red snow. The official maps were never corrected. I have kept this copy for the next keeper who asks why the old road bends toward the hills."
+  ],
+  "loot_tiers": ["tier_1"],
+  "reward_xp": 50
+}

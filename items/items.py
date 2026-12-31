@@ -49,7 +49,8 @@ class Item:
     stackable = False
     max_stack = 1
 
-    def __init__(self, name, char, color, description="", price=10 * SILVER):
+    def __init__(self, name, char, color, description="", price=10 * SILVER,
+                 unique=False, unique_id=None):
         self.name = name
         self.char = char
         self.color = color
@@ -59,6 +60,10 @@ class Item:
         self.x = -1 # Default invalid position
         self.y = -1 # Default invalid position
         self.count = 1 # How many units this stack represents
+        # Unique templates can be claimed once per game run. Keep this on
+        # Item so quest rewards and future named equipment use the same path.
+        self.unique = bool(unique)
+        self.unique_id = unique_id
 
     def __str__(self):
         return self.name
@@ -285,8 +290,8 @@ class Book(Item):
     instance is opened -- `xp_awarded` tracks that per-instance (clone_item()
     deep-copies each book off its template, so this never leaks between
     instances of the same book)."""
-    def __init__(self, name, char, color, description, text, price=0, book_id=None, reward_xp=0):
-        super().__init__(name, char, color, description, price)
+    def __init__(self, name, char, color, description, text, price=0, book_id=None, reward_xp=0, unique=True):
+        super().__init__(name, char, color, description, price, unique=unique, unique_id=book_id)
         self.title = name
         self.text = text
         self.book_id = book_id
@@ -321,6 +326,28 @@ class Book(Item):
 BOOKS_CONTENT_ROOT = "content/books"
 BOOKS = {}           # book_id -> Book template
 BOOK_LOAD_ERRORS = []  # "source: message" strings, flushed to the message log by game.py at startup
+_CLAIMED_UNIQUE_ITEM_IDS = set()
+
+
+def reset_unique_items():
+    """Start a fresh per-run ledger of unique items that have spawned."""
+    _CLAIMED_UNIQUE_ITEM_IDS.clear()
+
+
+def claim_unique_item(template):
+    """Clone a unique template once per run, or return None if already claimed.
+
+    This is the common spawn path for random loot, fixed book placements, and
+    future quest or equipment rewards. A claim is spent when the item spawns,
+    even if the player later leaves it behind.
+    """
+    if not template.unique:
+        return clone_item(template)
+    unique_id = template.unique_id
+    if not unique_id or unique_id in _CLAIMED_UNIQUE_ITEM_IDS:
+        return None
+    _CLAIMED_UNIQUE_ITEM_IDS.add(unique_id)
+    return clone_item(template)
 
 
 def _book_from_dict(data, source):
@@ -337,6 +364,7 @@ def _book_from_dict(data, source):
         price=data.get("price", 0),
         book_id=book_id,
         reward_xp=data.get("reward_xp", 0),
+        unique=data.get("unique", True),
     )
 
 
@@ -1476,7 +1504,7 @@ def clone_item(template, count=1):
 
 
 def _pick_from_tiers(level_number):
-    """Pick one item from a tier appropriate for the given dungeon level."""
+    """Pick one unclaimed item from a tier appropriate for the level."""
     if level_number <= 2:
         weights = [80, 18, 2]
     elif level_number <= 4:
@@ -1484,8 +1512,16 @@ def _pick_from_tiers(level_number):
     else:
         weights = [15, 35, 50]
 
-    tier = random.choices([_LOOT_TIER_1, _LOOT_TIER_2, _LOOT_TIER_3], weights=weights, k=1)[0]
-    return clone_item(random.choice(tier))
+    tiers = [_LOOT_TIER_1, _LOOT_TIER_2, _LOOT_TIER_3]
+    available_tiers = [
+        [item for item in tier if not item.unique or item.unique_id not in _CLAIMED_UNIQUE_ITEM_IDS]
+        for tier in tiers
+    ]
+    viable = [index for index, tier in enumerate(available_tiers) if tier]
+    if not viable:
+        return None
+    tier_index = random.choices(viable, weights=[weights[index] for index in viable], k=1)[0]
+    return claim_unique_item(random.choice(available_tiers[tier_index]))
 
 
 def generate_random_loot(level_number):
@@ -1499,7 +1535,12 @@ def generate_random_loot(level_number):
         return []
 
     num_items = random.choices([1, 2], weights=[70, 30], k=1)[0]
-    return [_pick_from_tiers(level_number) for _ in range(num_items)]
+    loot = []
+    for _ in range(num_items):
+        item = _pick_from_tiers(level_number)
+        if item is not None:
+            loot.append(item)
+    return loot
 
 
 def generate_locked_loot(level_number):
@@ -1510,4 +1551,9 @@ def generate_locked_loot(level_number):
     # Locked chests always have something (never empty) and lean toward tier 2/3
     boosted_level = level_number + 2
     num_items = random.choices([1, 2, 3], weights=[30, 50, 20], k=1)[0]
-    return [_pick_from_tiers(boosted_level) for _ in range(num_items)]
+    loot = []
+    for _ in range(num_items):
+        item = _pick_from_tiers(boosted_level)
+        if item is not None:
+            loot.append(item)
+    return loot

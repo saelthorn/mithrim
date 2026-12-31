@@ -390,7 +390,7 @@ from items.items import (
     Helmet, Boots, FocusItem,
     leather_cap, iron_helmet, steel_helmet, great_helm, mages_circlet, hood_of_shadows,
     leather_boots, iron_greaves, boots_of_speed, boots_of_stealth, dwarven_stompers,
-    format_price, GOLD, clone_item,
+    format_price, GOLD, clone_item, reset_unique_items,
 )
 
 from core.pathfinding import astar
@@ -473,6 +473,8 @@ class Camera:
 
 class Game:
     def __init__(self, screen):
+        # Unique loot is tracked across all generated maps for this run.
+        reset_unique_items()
         self.screen = screen
         
         self.fps = 60

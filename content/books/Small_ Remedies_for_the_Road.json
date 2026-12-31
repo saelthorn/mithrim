@@ -1,0 +1,15 @@
+{
+  "id": "small_remedies_for_the_road",
+  "name": "Small Remedies for the Road",
+  "char": "bk",
+  "color": [85, 125, 75],
+  "description": "A pocket guide with pressed leaves tucked between its pages.",
+  "price": 25,
+  "paragraphs": [
+    "A clean wound is a kinder companion than a brave one. Rinse it with boiled water, bind it with linen, and change the dressing before it smells sweet. If the patient insists they are well, ask them to walk in a straight line.",
+    "The bluecap mushroom is harmless when cooked and miserable when eaten raw. The red-veined one is poisonous either way. Do not trust color alone: rain darkens both, and hungry people become poor judges.",
+    "For a night outdoors, keep a little dry tinder wrapped inside your spare shirt. It weighs nothing, stays warm, and has rescued more travelers than any prayer I have heard."
+  ],
+  "loot_tiers": ["tier_1"],
+  "reward_xp": 50
+}
