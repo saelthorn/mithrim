@@ -369,7 +369,7 @@ from entities.races import (
     RedDragonborn, BlueDragonborn, GoldDragonborn, GreenDragonborn,
     RACE_GROUPS,          # lineage catalogue used by the creation screen
 )
-from entities.summons import MageHandEntity, SummonedEntity, EscortCompanion, _chebyshev_distance
+from entities.summons import MageHandEntity, SummonedEntity, EscortCompanion, AnimalCompanion, _chebyshev_distance
 from entities.companions import (
     CombatCompanion, CompanionStance, CompanionClass, CompanionMood,
     FIGHTER, RANGER, ROGUE, WIZARD, CLERIC, RACE_CLASS_VISUALS,
@@ -11785,14 +11785,22 @@ class Game:
                     footprint_size = getattr(entity, 'footprint_size', 1)
                     tile_size_override = config.TILE_SIZE * footprint_size if footprint_size > 1 else None
     
-                    # Determine flip_x for the player, and mirror that same
-                    # flip onto any companion (EscortCompanion or
-                    # CombatCompanion) so they visually face the same way
-                    # the player does rather than only ever facing one
-                    # direction.
+                    # Keep player-owned companions facing with the player.
+                    # Monsters keep the direction of their latest horizontal
+                    # step; vertical movement leaves their facing unchanged.
                     flip_x = False
-                    if entity == self.player or isinstance(entity, (EscortCompanion, CombatCompanion, SummonAnimalCompanion)):
+                    if entity == self.player or isinstance(entity, (EscortCompanion, CombatCompanion, AnimalCompanion)):
                         flip_x = not self.player.facing_right
+                    elif isinstance(entity, (Monster, TownNPC)):
+                        previous_x = getattr(entity, '_render_last_x', None)
+                        if previous_x is None:
+                            entity._render_facing_right = entity.x <= self.player.x
+                        elif entity.x < previous_x:
+                            entity._render_facing_right = True
+                        elif entity.x > previous_x:
+                            entity._render_facing_right = False
+                        entity._render_last_x = entity.x
+                        flip_x = not entity._render_facing_right
     
                     # Check for submersion (player, companions following the
                     # player, or swimming monsters on water)
