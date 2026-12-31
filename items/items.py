@@ -424,6 +424,9 @@ class Chest(Item):
         game_instance.message_log.add_message("You open the chest...", (255, 215, 0))
         self.opened = True
         self.char = 'O' # <--- CHANGE THIS LINE to the new character for open chest
+        if hasattr(game_instance, "show_loot_storage"):
+            game_instance.show_loot_storage("Chest storage", self.contents, self)
+        return
         if not self.contents:
             game_instance.message_log.add_message("It's empty!", (150, 150, 150))
             return
@@ -461,6 +464,9 @@ class IndoorChest(Item):
         game_instance.message_log.add_message("You open the chest...", (255, 215, 0))
         self.opened = True
         self.char = 'ICO' # <--- CHANGE THIS LINE to the new character for open chest
+        if hasattr(game_instance, "show_loot_storage"):
+            game_instance.show_loot_storage("Chest storage", self.contents, self)
+        return
         if not self.contents:
             game_instance.message_log.add_message("It's empty!", (150, 150, 150))
             return
@@ -498,6 +504,9 @@ class OutdoorChest(Item):
         game_instance.message_log.add_message("You open the chest...", (255, 215, 0))
         self.opened = True
         self.char = 'OCO' # <--- CHANGE THIS LINE to the new character for open chest
+        if hasattr(game_instance, "show_loot_storage"):
+            game_instance.show_loot_storage("Chest storage", self.contents, self)
+        return
         if not self.contents:
             game_instance.message_log.add_message("It's empty!", (150, 150, 150))
             return
@@ -572,6 +581,9 @@ class LockedChest(Chest):
         game_instance.message_log.add_message("You open the chest...", (255, 215, 0))
         self.opened = True
         self.char = 'olc'
+        if hasattr(game_instance, "show_loot_storage"):
+            game_instance.show_loot_storage("Chest storage", self.contents, self)
+        return
 
         if not self.contents:
             game_instance.message_log.add_message("It's empty!", (150, 150, 150))

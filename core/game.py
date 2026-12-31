@@ -314,7 +314,7 @@ from core.backgrounds import (
 )
 from core.ui_sidebar import draw_sidebar, handle_attack_style_click
 from core.debug_menu import DebugMenu
-from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM
+from core.ui_screens import render_inventory_screen, render_inventory_menu_popup, render_character_menu, render_party_menu, PARTY_SLOTS, render_world_map_screen, WORLD_MAP_MIN_ZOOM, WORLD_MAP_MAX_ZOOM, WORLD_MAP_DEFAULT_ZOOM, _cc_frame, _cc_heading
 from core import ui_screens
 from world.map import GameMap
 from world.dungeon_generator import generate_dungeon, room_interior_area
@@ -528,6 +528,10 @@ class Game:
         # F2/InteractionMode.STEAL -- so a mark can't be robbed repeatedly.
         # A failed attempt does NOT get added here; the player can try again.
         self._pickpocketed_npc_ids = set()
+        self.loot_storage_title = None
+        self.loot_storage_items = []
+        self.loot_storage_source = None
+        self._loot_storage_slot_rects = {}
         
         self._recalculate_dimensions() 
         self._init_fonts()
@@ -6191,8 +6195,11 @@ class Game:
 
         if dex_total >= dc:
             stolen_gold = random.randint(3, 12)
-            executor.execute(RewardGoldConsequence(stolen_gold), context)
             self._pickpocketed_npc_ids.add(id(npc))
+            self.show_loot_storage(
+                f"{npc.name}'s pockets", [f"Gold +{stolen_gold}"],
+                {"gold": stolen_gold, "x": npc.x, "y": npc.y},
+            )
             self.message_log.add_message(f"{npc.name} doesn't notice a thing.", (150, 255, 180))
         else:
             faction = getattr(npc, "faction", None)
@@ -7240,6 +7247,12 @@ class Game:
                     elif wheel_delta < 0:
                         self.change_zoom(-config.ZOOM_STEP)
                         return True
+
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for slot_index, rect in getattr(self, "_loot_storage_slot_rects", {}).items():
+                        if rect.collidepoint(pos):
+                            self._take_loot_storage_item(slot_index)
+                            return True
 
                 if (
                     event.type == pygame.MOUSEBUTTONDOWN
@@ -8467,7 +8480,7 @@ class Game:
             self.player.equip_to_quick_bar(item, 'e', self)
 
     def handle_item_pickup(self, position=None):
-        """Pick up the first ground item at the player or selected tile."""
+        """Open a ground pile in the loot grid; items are taken by clicking slots."""
         x, y = position if position is not None else (self.player.x, self.player.y)
         items_at_player_pos = [
             item for item in self.game_map.items_on_ground
@@ -8476,28 +8489,15 @@ class Game:
         if items_at_player_pos:
             item_to_pick_up = items_at_player_pos[0]
             # Ensure it's not a Chest, as Chests are handled by their own 'open' method
-            if isinstance(item_to_pick_up, Chest):
+            if isinstance(item_to_pick_up, (Chest, IndoorChest, OutdoorChest)):
                 return False # Let the chest opening logic handle this
             if isinstance(item_to_pick_up, Altar):
                 return False # Altars are not picked up, they are interacted with in place
             if isinstance(item_to_pick_up, NPC):
                 return False 
             
-            if item_to_pick_up.on_pickup(self.player, self):
-                # Remove the item from the ground after successful pickup
-                self.game_map.items_on_ground.remove(item_to_pick_up)
-                self.player.update_throw_knife_ability()
-                self.player.update_arrow_shot_ability()
-                self.player.update_spellbook_abilities()
-                self.player.update_thieves_tools_ability()
-                self.player.update_guard_ability()
-                self.player.update_holy_symbol_abilities()
-                # Auto-slot torches into Q and potions into E when those slots are free
-                self._auto_equip_quick_bar(item_to_pick_up)
-                self.update_fov() # Update FOV to reflect item removal
-                return True
-            else:
-                return False
+            self.show_loot_storage("Ground items", items_at_player_pos, (x, y))
+            return True
         else:
             # Removed "Nothing to pick up here." message here, as it will be handled by the broader interaction logic.
             return False
@@ -12614,6 +12614,126 @@ class Game:
 
     def draw_ui(self):
         draw_sidebar(self)
+        self._draw_loot_storage()
+
+    def show_loot_storage(self, title, items, source=None):
+        """Set the live source displayed in the interactive 4x4 loot grid."""
+        self.loot_storage_title = title
+        self.loot_storage_items = list(items)[:9]
+        self.loot_storage_source = source
+
+    def _take_loot_storage_item(self, index):
+        items = self._current_loot_storage_items()
+        if not 0 <= index < len(items):
+            return
+        if self.loot_storage_source is None:
+            return
+        item = items[index]
+        if isinstance(self.loot_storage_source, dict):
+            gold = self.loot_storage_source.get("gold", 0)
+            if gold:
+                executor = self.stories.story_manager.consequence_executor
+                executor.execute(RewardGoldConsequence(gold), self.stories.execution_context)
+                self.message_log.add_message(f"You take {gold} gold.", (150, 255, 180))
+            self.loot_storage_source = None
+            self.loot_storage_title = None
+            self.loot_storage_items = []
+            return
+        elif isinstance(self.loot_storage_source, tuple):
+            if not item.on_pickup(self.player, self):
+                return
+            if item in self.game_map.items_on_ground:
+                self.game_map.items_on_ground.remove(item)
+            self._auto_equip_quick_bar(item)
+            self.player.update_throw_knife_ability()
+            self.player.update_arrow_shot_ability()
+            self.player.update_spellbook_abilities()
+            self.player.update_thieves_tools_ability()
+            self.player.update_guard_ability()
+            self.player.update_holy_symbol_abilities()
+            self.update_fov()
+        else:
+            chest = self.loot_storage_source
+            if not self.player.inventory.add_item(item):
+                self.message_log.add_message("Your inventory is full!", (255, 100, 100))
+                return
+            chest.contents.remove(item)
+            item.owner = self.player
+            self.message_log.add_message(f"You take the {item.name}.", (150, 255, 180))
+        self.loot_storage_items = self._current_loot_storage_items()
+
+    def _current_loot_storage_items(self):
+        source = self.loot_storage_source
+        if isinstance(source, tuple):
+            x, y = source
+            return [item for item in self.game_map.items_on_ground
+                    if item.x == x and item.y == y and not isinstance(item, (Monster, NPC, Altar, Chest, IndoorChest, OutdoorChest))][:9]
+        if isinstance(source, dict):
+            gold = source.get("gold", 0)
+            return [f"Gold +{gold}"] if gold else []
+        if source is not None:
+            return list(source.contents)[:9]
+        return list(self.loot_storage_items)[:9]
+
+    def _draw_loot_storage(self):
+        """Draw the latest loot contents beside the sidebar at screen bottom-right."""
+        source = self.loot_storage_source
+        if isinstance(source, tuple):
+            source_x, source_y = source
+        elif isinstance(source, dict):
+            source_x, source_y = source.get("x"), source.get("y")
+        elif source is not None:
+            source_x, source_y = getattr(source, "x", None), getattr(source, "y", None)
+        else:
+            source_x = source_y = None
+        if (source_x is not None and source_y is not None
+                and max(abs(self.player.x - source_x), abs(self.player.y - source_y)) > 1):
+            self.loot_storage_title = None
+            self.loot_storage_items = []
+            self.loot_storage_source = None
+
+        ground_items = [item for item in self.game_map.items_on_ground
+                        if item.x == self.player.x and item.y == self.player.y
+                        and not isinstance(item, (Monster, NPC, Altar, Chest, IndoorChest, OutdoorChest))]
+        chest_types = (Chest, IndoorChest, OutdoorChest)
+        if ground_items and not isinstance(self.loot_storage_source, chest_types):
+            self.show_loot_storage("Ground items", ground_items, (self.player.x, self.player.y))
+        if not self.loot_storage_title:
+            return
+        self.loot_storage_items = self._current_loot_storage_items()
+        import pygame
+        cell = 45
+        gap = 5
+        pad = 12
+        width = pad * 2 + 3 * cell + 2 * gap
+        height = pad * 2 + 24 + 3 * cell + 2 * gap
+        x = config.GAME_AREA_WIDTH - width - 12
+        y = config.SCREEN_HEIGHT - height - 12
+        panel = pygame.Rect(x, y, width, height)
+        _cc_frame(self.screen, panel, fill=(19, 14, 19), inner=True)
+        font = pygame.font.SysFont("consolas", 14, bold=True)
+        _cc_heading(self.screen, self.loot_storage_title[:18].upper(), x + pad, y + 8, width - pad * 2, font)
+        self._loot_storage_slot_rects = {}
+        for index in range(9):
+            col, row = index % 3, index // 3
+            sx = x + pad + col * (cell + gap)
+            sy = y + pad + 24 + row * (cell + gap)
+            rect = pygame.Rect(sx, sy, cell, cell)
+            self._loot_storage_slot_rects[index] = rect
+            item = self.loot_storage_items[index] if index < len(self.loot_storage_items) else None
+            pygame.draw.rect(self.screen, (30, 38, 50) if item else (19, 14, 19), rect)
+            pygame.draw.rect(self.screen, (112, 90, 76), rect, 1)
+            if item is not None:
+                if isinstance(item, str):
+                    # Pickpocket loot is represented as a small coin icon.
+                    pygame.draw.circle(self.screen, (205, 164, 62), rect.center, 12)
+                    pygame.draw.circle(self.screen, (245, 216, 125), rect.center, 8, 2)
+                else:
+                    try:
+                        icon = graphics.get_tile_surface(item.char, tile_size=30)
+                        self.screen.blit(icon, icon.get_rect(center=rect.center))
+                    except (AttributeError, RuntimeError):
+                        pygame.draw.rect(self.screen, getattr(item, "color", (200, 200, 200)), rect.inflate(-12, -12))
 
     def draw_minimap(self):
         # Only rebuild the minimap surface when something relevant actually
