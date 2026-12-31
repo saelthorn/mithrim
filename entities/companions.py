@@ -18,6 +18,7 @@ from items.items import (
     iron_dagger, oak_staff, steel_mace, studded_leather_armor,
     chainmail_armor, robes, round_shield, spell_book, holy_symbol,
     arrow, clone_item,
+    Item, Chest, IndoorChest, OutdoorChest, LockedChest, Tools, Food,
     Weapon, Helmet, Boots, Armor, OffHand, FocusItem, WEAPON_CATEGORIES, ARMOR_CATEGORIES,
 )
 from world.bloodstain import Bloodstain
@@ -2012,59 +2013,111 @@ class CombatCompanion(SummonedEntity):
         spent.y = y
         game_instance.game_map.items_on_ground.append(spent)
 
-    def _nearest_spent_ammo(self, game_instance):
+    def _nearest_ground_item(self, game_instance):
+        chest_types = (Chest, IndoorChest, OutdoorChest)
         candidates = [
             item for item in game_instance.game_map.items_on_ground
-            if getattr(item, "name", None) == self.ammo_item_name
-            and not isinstance(item, Monster)
+            if isinstance(item, Item)
+            and (not isinstance(item, chest_types) or not getattr(item, "opened", False))
             and _chebyshev_distance(self.x, self.y, item.x, item.y) <= self.AMMO_PICKUP_RADIUS
             and _chebyshev_distance(self.owner.x, self.owner.y, item.x, item.y) <= self.LEASH_DISTANCE
         ]
         if not candidates:
             return None
-        return min(candidates, key=lambda item: _chebyshev_distance(self.x, self.y, item.x, item.y))
+        # Keep ammunition available for ranged companions, then gather
+        # food before incidental loot. All companions can help replenish
+        # the party's shared inventory.
+        def priority(item):
+            name = getattr(item, "name", "").lower()
+            if isinstance(item, chest_types):
+                return -1
+            if name == "arrow":
+                return 0
+            if isinstance(item, Food):
+                return 1
+            return 2
+
+        return min(
+            candidates,
+            key=lambda item: (priority(item), _chebyshev_distance(self.x, self.y, item.x, item.y)),
+        )
 
     def _collect_spent_ammo(self, game_map, game_instance):
         """
-        With no hostile monster within DETECTION_RADIUS, walk to the
-        nearest of this companion's own spent ammo on the ground and put
-        it back into the owner's shared inventory. Only arrows within
-        LEASH_DISTANCE of the owner are considered, so fetching never
-        pulls the companion past its leash. Returns True if it moved or
-        picked something up this turn.
+        With no hostile monster within DETECTION_RADIUS, walk to nearby
+        ground loot and put it in the owner's shared inventory. Every
+        companion can gather loot; arrows and food take priority. Loot
+        stays within LEASH_DISTANCE of the owner. Returns True if the
+        companion moved or picked something up this turn.
         """
-        if self.ammo_item_name is None:
-            return False
         if self._ammo_pickup_cooldown > 0:
             self._ammo_pickup_cooldown -= 1
             return False
         if self._gather_enemies(game_instance, max_distance=self.DETECTION_RADIUS):
             return False
 
-        ammo = self._nearest_spent_ammo(game_instance)
-        if ammo is None:
+        item = self._nearest_ground_item(game_instance)
+        if item is None:
             return False
 
-        if (self.x, self.y) != (ammo.x, ammo.y):
-            if self._approach(game_map, game_instance, ammo.x, ammo.y):
+        if (self.x, self.y) != (item.x, item.y):
+            if self._approach(game_map, game_instance, item.x, item.y):
                 return True
             self._ammo_pickup_cooldown = self.AMMO_PICKUP_RETRY_TURNS
             return False
 
+        if isinstance(item, (Chest, IndoorChest, OutdoorChest)):
+            self._open_ground_chest(item, game_instance)
+            return True
+
         inventory = getattr(self.owner, "inventory", None)
-        if inventory is None or not inventory.add_item(ammo):
+        if inventory is None or not inventory.add_item(item):
             self._ammo_pickup_cooldown = self.AMMO_PICKUP_RETRY_TURNS
             return False
 
-        ammo.owner = self.owner
-        game_instance.game_map.items_on_ground.remove(ammo)
-        if hasattr(self.owner, "update_arrow_shot_ability"):
+        item.owner = self.owner
+        game_instance.game_map.items_on_ground.remove(item)
+        if getattr(item, "name", "").lower() == "arrow" and hasattr(self.owner, "update_arrow_shot_ability"):
             self.owner.update_arrow_shot_ability()
         game_instance.message_log.add_message(
-            f"{self.name} retrieves a spent {self.ammo_item_name.lower()}.", self.color
+            f"{self.name} picks up the {item.name} for the party.", self.color
         )
         game_instance.update_fov()
         return True
+
+    def _open_ground_chest(self, chest, game_instance):
+        """Open nearby chests through the player's shared inventory."""
+        player = self.owner
+        if isinstance(chest, LockedChest) and chest.is_locked:
+            tools = next(
+                (item for item in player.inventory.items
+                 if isinstance(item, Tools) and item.name == "Thieves' Tools"),
+                None,
+            )
+            if tools is None:
+                game_instance.message_log.add_message(
+                    f"{self.name} braces to smash the locked chest!", self.color
+                )
+                game_instance._handle_smash_chest(chest, smasher=self)
+                return
+
+            roll = random.randint(1, 20)
+            dex_mod = self.get_ability_modifier(self.dexterity)
+            total = roll + dex_mod
+            if total >= chest.LOCK_DC:
+                game_instance.message_log.add_message(
+                    f"{self.name} picks the lock! (rolled {roll}{dex_mod:+d} = {total} vs DC {chest.LOCK_DC})",
+                    (255, 215, 0),
+                )
+                chest.is_locked = False
+            else:
+                game_instance.message_log.add_message(
+                    f"{self.name} fails to pick the lock. (rolled {roll}{dex_mod:+d} = {total} vs DC {chest.LOCK_DC})",
+                    (200, 80, 80),
+                )
+                return
+
+        chest.open(player, game_instance)
 
     def ranged_attack_enemy(self, target, game_instance):
         """Ranged attack against a target within attack_range and line

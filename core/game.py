@@ -5253,25 +5253,28 @@ class Game:
         if spawned_count > 0:
             self._resort_turn_order_preserving_current()
 
-    def _handle_smash_chest(self, chest):
+    def _handle_smash_chest(self, chest, smasher=None):
         """
-        Player attempts to smash open a locked chest with brute force.
+        The player or a companion attempts to smash open a locked chest.
 
         Mechanics (D&D 5e flavour):
           - DC 14 Strength check to break it open.
           - Success:  chest opens, but one item is destroyed by the impact.
-          - Failure:  player takes 1d4 bludgeoning damage from the rebound.
+          - Failure:  the smasher takes 1d4 bludgeoning damage from the rebound.
           - Either way the noise has a chance to trigger a monster ambush
             (60% on success because of the loud crack; 35% on failure from
             the repeated banging).
         """
+        smasher = smasher or self.player
+        is_player = smasher is self.player
+        effort = "You heave your weight" if is_player else f"{smasher.name} heaves their weight"
         str_roll  = random.randint(1, 20)
-        str_mod   = self.player.get_ability_modifier(self.player.strength)
+        str_mod   = smasher.get_ability_modifier(smasher.strength)
         str_total = str_roll + str_mod
         SMASH_DC  = 14
 
         self.message_log.add_message(
-            f"You heave your weight against the chest! "
+            f"{effort} against the chest! "
             f"(STR {str_roll}{str_mod:+d} = {str_total} vs DC {SMASH_DC})",
             (200, 150, 80)
         )
@@ -5279,7 +5282,7 @@ class Game:
         if str_total >= SMASH_DC:
             # --- Success ---
             self.message_log.add_message(
-                "The chest splinters open with a CRACK!", (255, 200, 80)
+                f"{smasher.name} splinters the chest open with a CRACK!", (255, 200, 80)
             )
             chest.is_locked = False
             chest.opened    = True
@@ -5318,13 +5321,10 @@ class Game:
             # --- Failure ---
             splinter_dmg = random.randint(1, 4)
             self.message_log.add_message(
-                f"The chest holds! You recoil from the impact, taking {splinter_dmg} damage.",
+                f"The chest holds! {smasher.name} recoils from the impact, taking {splinter_dmg} damage.",
                 (220, 80, 80)
             )
-            # Routed through take_damage() (rather than poking .hp directly)
-            # so a chest that knocks the player to 0 hp triggers death saves
-            # instead of an instant kill, same as every other damage source.
-            self.player.take_damage(splinter_dmg, self, damage_type='bludgeoning')
+            smasher.take_damage(splinter_dmg, self, damage_type='bludgeoning')
 
             ambush_chance = 0.35
 
