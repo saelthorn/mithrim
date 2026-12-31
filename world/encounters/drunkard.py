@@ -4,6 +4,12 @@ from world import tile
 from items.items import Chest, generate_random_loot
 
 _DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+_CAVE_BORDER_DIRECTIONS = tuple(
+    (dx, dy)
+    for dy in (-1, 0, 1)
+    for dx in (-1, 0, 1)
+    if dx or dy
+)
 
 
 def _distance(a, b):
@@ -95,6 +101,11 @@ def _walk_chamber(center, radius, size):
     return cells
 
 
+def generate_drunkard_room(center, radius, size):
+    """Return a compact, irregular chamber carved by a drunkard's walk."""
+    return _walk_chamber(center, radius, size)
+
+
 def generate_drunkard_warrens(game_map, level_number, reachable, forbidden, props, count,
                               prop_chance=0.15, chest_chance=0.35):
     anchors = {(x, y) for x, y in reachable if _in_bounds(game_map, x, y) and (x, y) not in forbidden}
@@ -125,7 +136,12 @@ def generate_drunkard_warrens(game_map, level_number, reachable, forbidden, prop
         chamber = _walk_chamber(center, radius, radius * radius * 2)
         carved = chamber | set(path)
         for x, y in carved:
-            game_map.tiles[y][x] = tile.floor
+            for dx, dy in _CAVE_BORDER_DIRECTIONS:
+                wx, wy = x + dx, y + dy
+                if _in_bounds(game_map, wx, wy) and game_map.tiles[wy][wx] is tile.wall:
+                    game_map.tiles[wy][wx] = tile.cave_wall
+        for x, y in carved:
+            game_map.tiles[y][x] = tile.cave_floor
 
         for x, y in sorted(chamber):
             if decor and random.random() < prop_chance:
@@ -134,7 +150,7 @@ def generate_drunkard_warrens(game_map, level_number, reachable, forbidden, prop
         spots = sorted(chamber - set(path))
         if spots and random.random() < chest_chance:
             x, y = max(spots, key=lambda pos: _distance(pos, path[-1]))
-            game_map.tiles[y][x] = tile.floor
+            game_map.tiles[y][x] = tile.cave_floor
             game_map.items_on_ground.append(Chest(x, y, contents=generate_random_loot(level_number)))
 
         anchors |= carved

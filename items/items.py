@@ -739,6 +739,7 @@ WEAPON_CATEGORIES = {
     "Hammer": ["Iron Hammer", "Dragonsbane Warhammer", "Steel Maul"],
     "Mace": ["Steel Mace"],
     "Flail": ["Dwarven Flail", "Flameheart Flail"],
+    "Torch": ["Torch"]
 }
 
 torch = OffHand(

@@ -26,7 +26,7 @@ from world.encounters.orc import generate_war_barracks, generate_war_hall
 from world.encounters.temple import generate_flooded_hall, generate_temple_sanctum
 from world.encounters.bandit import generate_bandit_den, generate_bandit_vault
 from world.encounters.centerpieces import CENTERPIECES
-from world.encounters.drunkard import connect_rooms_drunkard, generate_drunkard_warrens
+from world.encounters.drunkard import connect_rooms_drunkard, generate_drunkard_room, generate_drunkard_warrens
 
 ROOM_DRESSERS = {"church_nave": generate_church_nave, "goblin_camp": generate_goblin_camp, "ossuary": generate_ossuary, "web_nest": generate_web_nest, "war_barracks": generate_war_barracks, "flooded_hall": generate_flooded_hall, "bandit_den": generate_bandit_den}
 BOSS_DRESSERS = {"church_sanctum": generate_church_sanctum, "goblin_hall": generate_goblin_hall, "lich_sanctum": generate_lich_sanctum, "brood_lair": generate_brood_lair, "war_hall": generate_war_hall, "temple_sanctum": generate_temple_sanctum, "bandit_vault": generate_bandit_vault}
@@ -235,9 +235,12 @@ _ROOM_PROPS = [
 class ShapedRoom:
     is_centerpiece = True
 
-    def __init__(self, tiles, center):
+    def __init__(self, tiles, center, floor_tile=floor, wall_tile=None, is_centerpiece=True):
         self._tiles = frozenset(tiles)
         self._center = center
+        self.floor_tile = floor_tile
+        self.wall_tile = wall_tile
+        self.is_centerpiece = is_centerpiece
         xs = [x for x, _ in self._tiles]
         ys = [y for _, y in self._tiles]
         self.x1, self.x2 = min(xs) - 1, max(xs) + 1
@@ -719,9 +722,20 @@ def _force_connect(game_map, start, target):
 
 
 def _dig_shaped_room(game_map, room):
+    if room.wall_tile is not None:
+        for x, y in room.edge_tiles():
+            # Include diagonal neighbors so the outer corners get the cave
+            # wall sprite instead of showing through as ordinary dungeon wall.
+            for dx, dy in ((-1, -1), (0, -1), (1, -1),
+                           (-1, 0),             (1, 0),
+                           (-1, 1),  (0, 1),  (1, 1)):
+                wx, wy = x + dx, y + dy
+                if (wx, wy) not in room._tiles and 0 < wx < game_map.width - 1 and 0 < wy < game_map.height - 1:
+                    if game_map.tiles[wy][wx] is tile.wall:
+                        game_map.tiles[wy][wx] = room.wall_tile
     for x, y in room.inner_tiles():
         if 0 < x < game_map.width - 1 and 0 < y < game_map.height - 1:
-            game_map.tiles[y][x] = _plain_floor()
+            game_map.tiles[y][x] = room.floor_tile if room.floor_tile is not floor else _plain_floor()
 
 
 def _light_centerpiece(game_map, room, torch_list, count=6):
@@ -787,19 +801,24 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
         shape_fn, _ = CENTERPIECES[profile.centerpiece]
         piece_x = min(max(center_x, 13), game_map.width - 14)
         piece_y = min(max(center_y, 13), game_map.height - 14)
-        centerpiece_room = ShapedRoom(shape_fn(piece_x, piece_y), (piece_x, piece_y))
+        is_cavern = profile.centerpiece == "cavern"
+        centerpiece_room = ShapedRoom(
+            shape_fn(piece_x, piece_y), (piece_x, piece_y),
+            floor_tile=tile.cave_floor if is_cavern else floor,
+            wall_tile=tile.cave_wall if is_cavern else None,
+        )
         _dig_shaped_room(game_map, centerpiece_room)
         rooms.append(centerpiece_room)
 
     # ------------------------------------------------------------------
     # 1. Generate rooms
     # ------------------------------------------------------------------
-    # Room type distribution: 15% circular temples, 15% plus-shaped, 20% L-shaped, 50% rectangular
+    # Room type distribution includes circular, plus, L, cave, and drunkard-walk rooms.
     attempts = max_rooms * 4
     for _ in range(attempts):
         rand_val = random.random()
         
-        if rand_val < 0.15:
+        if rand_val < 0.12:
             # Generate a circular temple room
             temple_radius = randint(5, 8)
             new_room = _generate_circular_room(game_map, temple_radius, 
@@ -807,19 +826,33 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
             if new_room is None:
                 continue  # Failed to generate circle, try again
         
-        elif rand_val < 0.30:
+        elif rand_val < 0.24:
             # Generate a plus-shaped room
             new_room = _generate_plus_shaped_room(game_map, room_min_size, room_max_size,
                                                   region_x1, region_x2, region_y1, region_y2)
             if new_room is None:
                 continue  # Failed to generate plus-room, try again
                 
-        elif rand_val < 0.50:
+        elif rand_val < 0.40:
             # Generate an L-shaped room
             new_room = _generate_l_shaped_room(game_map, room_min_size, room_max_size,
                                                region_x1, region_x2, region_y1, region_y2)
             if new_room is None:
                 continue  # Failed to generate L-room, try again
+        elif rand_val < 0.48:
+            # Irregular cave room with a rocky floor and wall border.
+            cave_x = randint(region_x1 + 12, max(region_x1 + 12, region_x2 - 12))
+            cave_y = randint(region_y1 + 10, max(region_y1 + 10, region_y2 - 10))
+            cave_tiles = CENTERPIECES["cavern"][0](cave_x, cave_y)
+            new_room = ShapedRoom(cave_tiles, (cave_x, cave_y), tile.cave_floor, tile.cave_wall,
+                                  is_centerpiece=False)
+        elif rand_val < 0.56:
+            # Drunkard-walk chamber.
+            drunk_x = randint(region_x1 + 5, max(region_x1 + 5, region_x2 - 5))
+            drunk_y = randint(region_y1 + 5, max(region_y1 + 5, region_y2 - 5))
+            drunk_tiles = generate_drunkard_room((drunk_x, drunk_y), randint(3, 5), randint(18, 38))
+            new_room = ShapedRoom(drunk_tiles, (drunk_x, drunk_y), tile.cave_floor,
+                                  tile.cave_wall, is_centerpiece=False)
         else:
             # Generate a rectangular room
             w = randint(room_min_size, room_max_size)
@@ -841,6 +874,8 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
                                         new_room.radius, game_map.items_on_ground, stairs_positions)
         elif isinstance(new_room, PlusShapedRoom):
             _dig_plus_shaped_room(game_map, new_room)
+        elif isinstance(new_room, ShapedRoom):
+            _dig_shaped_room(game_map, new_room)
         else:
             _dig_room(game_map, new_room)
             

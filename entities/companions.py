@@ -2070,8 +2070,8 @@ class CombatCompanion(SummonedEntity):
         """Food and ammunition are universal pickups; other gear must
         match this companion's class proficiency and combat style."""
         if isinstance(item, Food):
-            return True
-        if self._category_of(item, WEAPON_CATEGORIES) == "Ammunition":
+            return True      
+        if self._category_of(item, WEAPON_CATEGORIES) == "Ammunition" or self._category_of(item, WEAPON_CATEGORIES) == "Torch":
             return True
 
         slot = self.equipment_slot_for(item)

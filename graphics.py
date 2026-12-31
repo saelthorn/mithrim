@@ -167,6 +167,8 @@ def setup_tile_mapping():
         '>': (8 * CELL_DIM, 3 * CELL_DIM),   # Stairs Down
         '<': (9 * CELL_DIM, 3 * CELL_DIM),   # Stairs Up
         '&': (10 * CELL_DIM, 3 * CELL_DIM),  # Altar
+        '-': (14 * CELL_DIM, 3 * CELL_DIM),  # Cave Floor
+        ':': (15 * CELL_DIM, 3 * CELL_DIM),  # Cave Wall
         '+': (2 * CELL_DIM, 3 * CELL_DIM),   # Tavern Door
         ';': (1 * CELL_DIM, 4 * CELL_DIM),   # Bones
         '%': (2 * CELL_DIM, 4 * CELL_DIM),   # Rubble
