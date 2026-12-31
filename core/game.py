@@ -4218,7 +4218,7 @@ class Game:
             self.selected_party_gear_index = (self.selected_party_gear_index + 1) % gear_count
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) and companion:
             self._equip_selected_party_gear()
-        elif pygame.K_1 <= key <= pygame.K_6 and companion:
+        elif pygame.K_1 <= key <= pygame.K_8 and companion:
             slot_key = PARTY_SLOTS[key - pygame.K_1][0]
             companion.unequip_slot(slot_key, self)
 

@@ -33,7 +33,7 @@ def generate_goblin_camp(game_map, room, stairs_positions):
             tents_placed += 1
 
     if _inside(room, center_x + 2, center_y - 1):
-        _place_blocker(game_map, room, center_x + 2, center_y - 1, tile.cauldron, stairs_positions)
+        _place_blocker(game_map, room, center_x + 2, center_y - 1, tile.dungeon_cauldron, stairs_positions)
 
     _scatter_bones(game_map, room, center_x, center_y, 3, 0.2, stairs_positions)
     return tents_placed > 0

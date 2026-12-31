@@ -19,7 +19,7 @@ from items.items import (
     chainmail_armor, robes, round_shield, spell_book, holy_symbol,
     arrow, clone_item,
     Item, Chest, IndoorChest, OutdoorChest, LockedChest, Tools, Food,
-    Weapon, Helmet, Boots, Armor, OffHand, FocusItem, WEAPON_CATEGORIES, ARMOR_CATEGORIES,
+    Weapon, Helmet, Boots, Armor, OffHand, Accessory, FocusItem, WEAPON_CATEGORIES, ARMOR_CATEGORIES,
 )
 from world.bloodstain import Bloodstain
 from core.status_effects import (
@@ -1049,6 +1049,8 @@ class CombatCompanion(SummonedEntity):
         self.equipped_armor = companion_class.armor
         self.equipped_off_hand = companion_class.off_hand
         self.equipped_boots = companion_class.boots
+        self.equipped_accessory1 = None
+        self.equipped_accessory2 = None
         self.equipped_helmet = None
         self.equipped_focus = companion_class.focus
 
@@ -1266,6 +1268,9 @@ class CombatCompanion(SummonedEntity):
         max_hp = self.hit_die + con_modifier
         if self.level > 1:
             max_hp += (self.level - 1) * (average_roll + con_modifier)
+        for accessory in (self.equipped_accessory1, self.equipped_accessory2):
+            if accessory:
+                max_hp += accessory.hp_bonus
 
         # Preserve current damage across a recalculation -- apply_race()
         # running mid-fight (it never does today, but nothing prevents a
@@ -1284,6 +1289,9 @@ class CombatCompanion(SummonedEntity):
             base_ac += self.equipped_helmet.ac_bonus + self.proficiency_penalty(self.equipped_helmet)
         if self.equipped_boots:
             base_ac += self.equipped_boots.ac_bonus + self.proficiency_penalty(self.equipped_boots)
+        for accessory in (self.equipped_accessory1, self.equipped_accessory2):
+            if accessory:
+                base_ac += accessory.ac_bonus
         self.armor_class = base_ac
 
         primary_score = getattr(self, self.primary_stat)
@@ -1296,6 +1304,10 @@ class CombatCompanion(SummonedEntity):
             weapon_penalty = self.proficiency_penalty(self.equipped_weapon)
             self.attack_power += weapon_penalty
             self.attack_bonus += weapon_penalty
+        for accessory in (self.equipped_accessory1, self.equipped_accessory2):
+            if accessory:
+                self.attack_bonus += accessory.attack_bonus
+                self.attack_power += accessory.damage_bonus
         # Every equipment slot in items.py -- not just weapons -- carries
         # its own attack_bonus (a heavier shield or plate armor imposes a
         # penalty; studded leather grants a small bonus; see
@@ -1320,6 +1332,8 @@ class CombatCompanion(SummonedEntity):
         "off_hand": "equipped_off_hand",
         "helmet": "equipped_helmet",
         "boots": "equipped_boots",
+        "accessory1": "equipped_accessory1",
+        "accessory2": "equipped_accessory2",
         "focus": "equipped_focus",
     }
 
@@ -1333,6 +1347,8 @@ class CombatCompanion(SummonedEntity):
             return "boots"
         if isinstance(item, FocusItem):
             return "focus"
+        if isinstance(item, Accessory):
+            return "accessory"
         if isinstance(item, Armor):
             return "armor"
         if isinstance(item, OffHand) and item.name.lower() != "torch":
@@ -1352,6 +1368,13 @@ class CombatCompanion(SummonedEntity):
         slot = self.equipment_slot_for(item)
         if slot is None:
             return None, "not wearable by a companion"
+
+        if slot == "accessory":
+            if self.equipped_accessory1 is None:
+                return "accessory1", None
+            if self.equipped_accessory2 is None:
+                return "accessory2", None
+            return None, "both accessory slots are occupied"
 
         if slot == "weapon":
             is_bow = (getattr(item, "category", None) or "").lower() == "bow"

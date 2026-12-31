@@ -5,6 +5,7 @@ from collections import deque
 from world import tile
 from world.encounters.church import _is_open_floor, _place_decor
 from world.water_features import lake
+from items.items import CampfireKit
 
 
 def cross_shape(cx, cy):
@@ -169,7 +170,7 @@ def dress_cathedral(game_map, hub, stairs_positions, is_final):
 
 def dress_cavern(game_map, hub, stairs_positions, is_final):
     cx, cy = hub.center()
-    _decor(game_map, hub, cx, cy, tile.campfire, stairs_positions)
+    _place_item(game_map, hub, cx, cy, CampfireKit(), stairs_positions)
     spots = [(-5, -3), (5, -3), (-5, 3), (5, 3), (0, -5), (0, 5)]
     random.shuffle(spots)
     for dx, dy in spots[:4]:

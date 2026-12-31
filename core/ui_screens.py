@@ -432,12 +432,15 @@ def _draw_inventory_body(game, surf):
         game._inventory_slot_rects[i] = pygame.Rect(cx, cy, slot_size, slot_size)
 
     # hints at bottom of grid
-    hints = ["WASD / arrows  navigate", "Left-click  equip", "Right-click  options"]
-    hy = PAD + SH - PAD * 2 - len(hints) * (fXs.get_linesize() + 3) - 6
-    for h in hints:
-        hs = fXs.render(h, True, _TEXT_DIM)
-        surf.blit(hs, (grid_x + GRID_W // 2 - hs.get_width() // 2, hy))
-        hy += fXs.get_linesize() + 3
+    hints = ["WASD navigate", "Left-click  equip", "Right-click  options"]
+    hint_surfaces = [fXs.render(h, True, _TEXT_DIM) for h in hints]
+    hint_gap = 14
+    hints_width = sum(hint.get_width() for hint in hint_surfaces) + hint_gap * (len(hint_surfaces) - 1)
+    hint_x = grid_x + (GRID_W - hints_width) // 2
+    hint_y = PAD + SH - PAD * 2 - fXs.get_linesize() - 6
+    for hint in hint_surfaces:
+        surf.blit(hint, (hint_x, hint_y))
+        hint_x += hint.get_width() + hint_gap
 
     # ── CENTER: paper-doll ───────────────────────────────────────────────
     dy      = PAD + 10
@@ -921,6 +924,8 @@ PARTY_SLOTS = [
     ("armor",    "Armor"),
     ("focus",    "Focus"),
     ("boots",    "Boots"),
+    ("accessory1", "Acc. 1"),
+    ("accessory2", "Acc. 2"),
 ]
 
 _MOOD_COLORS = {
@@ -980,7 +985,7 @@ def render_party_menu(game):
     pygame.draw.rect(surf, _BG, (0, 0, SW, SH))
     _cc_frame(surf, pygame.Rect(PAD, PAD, SW - PAD * 2, SH - PAD * 2), fill=None, inner=False)
 
-    hint = fSm.render("A/D follower | W/S gear | Enter equip | 1-6 unequip | click orders | G close",
+    hint = fSm.render("A/D follower | W/S gear | Enter equip | 1-8 unequip | click orders | G close",
                       True, _TEXT_DIM)
     surf.blit(hint, (SW // 2 - hint.get_width() // 2, SH - PAD - hint.get_height()))
 
@@ -1135,6 +1140,8 @@ def render_party_menu(game):
             ("armor", "Armor", right_x, top_y + ROW_STEP),
             ("focus", "Focus", left_x, top_y + ROW_STEP * 2),
             ("boots", "Boots", right_x, top_y + ROW_STEP * 2),
+            ("accessory1", "Acc. 1", left_x, top_y + ROW_STEP * 3),
+            ("accessory2", "Acc. 2", right_x, top_y + ROW_STEP * 3),
         ]
         for number, (slot_key, label, sx, sy) in enumerate(slot_positions, start=1):
             item = getattr(companion, CombatCompanion.EQUIPMENT_SLOTS[slot_key])
@@ -1146,21 +1153,8 @@ def render_party_menu(game):
         name_y = avatar_y + avatar_size + 6
         _blit_center(surf, fSm, companion.name, companion.color,
                      col2_x + col_w // 2, name_y)
-        y2 = top_y + ROW_STEP * 2 + EQ + fSm.get_linesize() + 10
+        y2 = top_y + ROW_STEP * 3 + EQ + fSm.get_linesize() + 10
 
-        y2 = _section_label(surf, fSec, "ABILITY SCORES", col2_x, y2, col_w)
-        BOX, BOX_GAP = 52, 6
-        bx0 = col2_x + (col_w - (3 * BOX + 2 * BOX_GAP)) // 2
-        attrs = [
-            ("STR", companion.strength), ("DEX", companion.dexterity), ("CON", companion.constitution),
-            ("INT", companion.intelligence), ("WIS", companion.wisdom), ("CHA", companion.charisma),
-        ]
-        for idx, (label, score) in enumerate(attrs):
-            row, col = divmod(idx, 3)
-            _stat_box(surf, fBig, fSm, label, score, companion.get_ability_modifier(score),
-                      bx0 + col * (BOX + BOX_GAP),
-                      y2 + row * (BOX + fSm.get_linesize() + BOX_GAP + 6), BOX)
-        y2 += 2 * (BOX + fSm.get_linesize() + BOX_GAP + 6) + 4
 
         y2 = _section_label(surf, fSec, "COMBAT", col2_x, y2, col_w)
         combat_rows = [
@@ -1182,6 +1176,20 @@ def render_party_menu(game):
             _blit(surf, fSm, note, _ORANGE, col2_x, y2)
             y2 += fSm.get_linesize() + 2
 
+
+        y2 = _section_label(surf, fSec, "ABILITY SCORES", col2_x, y2, col_w)
+        BOX, BOX_GAP = 52, 6
+        bx0 = col2_x + (col_w - (3 * BOX + 2 * BOX_GAP)) // 2
+        attrs = [
+            ("STR", companion.strength), ("DEX", companion.dexterity), ("CON", companion.constitution),
+            ("INT", companion.intelligence), ("WIS", companion.wisdom), ("CHA", companion.charisma),
+        ]
+        for idx, (label, score) in enumerate(attrs):
+            row, col = divmod(idx, 3)
+            _stat_box(surf, fBig, fSm, label, score, companion.get_ability_modifier(score),
+                      bx0 + col * (BOX + BOX_GAP),
+                      y2 + row * (BOX + fSm.get_linesize() + BOX_GAP + 6), BOX)
+        y2 += 2 * (BOX + fSm.get_linesize() + BOX_GAP + 6) + 4
     # ── Column 3: Carried gear + detail ──────────────────────────────────
     y3 = content_y + 8
     y3 = _section_label(surf, fSec, "YOUR GEAR", col3_x, y3, col_w)
