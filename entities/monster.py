@@ -63,6 +63,7 @@ _MONSTER_ATTACK_STYLE_DEFENSES = {
     "Alpha Grick": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
     "Grick": {"slash": "reduced", "stab": "reduced", "smash": "effective"},
     "Gibbering Mouther": {"slash": "reduced", "stab": "effective"},
+    "Great Gibbering Mouther": {"slash": "reduced", "stab": "effective"},
     "Mind Flayer": {"stab": "effective"},
     "Minotaur": {"stab": "effective"},
     "Wererat": {"stab": "effective"},
@@ -193,6 +194,7 @@ MONSTER_GROUPS = {
     'AlphaGrick': ['AlphaGrick'],
     'Grick': ['Grick'],
     'GibberingMouther': ['GibberingMouther'],
+    'GreatGibberingMouther': ['GreatGibberingMouther'],
     'MindFlayer': ['MindFlayer'],
     'Minotaur': ['Minotaur'],
     'Yochlol': ['Yochlol'],
@@ -3383,6 +3385,32 @@ class GibberingMouther(Monster):
             "CHA": False,
         }        
 
+class GreatGibberingMouther(Monster):
+    def __init__(self, x, y):
+        super().__init__(x, y, 'GM', 'Great Gibbering Mouther', (200, 100, 100))
+        self.hp = 127
+        self.max_hp = 127
+        self.attack_bonus = 4
+        self.armor_class = 11
+        self.base_xp = 1800
+        self.monster_die_type = 8
+        self.damage_modifier = 2
+        self.detection_range = 4
+        self.num_damage_dice = 3
+        self.is_intelligent = False
+
+        self.footprint_size = 2
+        self.monster_abilities = [Knockback(distance=2, cooldown=8)]        
+
+        self.saving_throw_proficiencies = {
+            "STR": False,
+            "DEX": True,
+            "CON": False,
+            "INT": False,
+            "WIS": False,
+            "CHA": False,
+        }
+
 class MindFlayer(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'MF', 'Mind Flayer', (75, 0, 130))
@@ -4071,6 +4099,7 @@ class CultFanatic(Monster):
 class CultHierophant(Monster):
     def __init__(self, x, y):
         super().__init__(x, y, 'CHP', 'Cult Hierophant', (160, 20, 160))
+        self.phase_two_started = False
         self.ranged_projectile_type = "magic"
         self.ambient_messages = [
             "{name} intones a litany in a language older than the church...",
@@ -4109,6 +4138,45 @@ class CultHierophant(Monster):
             "WIS": True,
             "CHA": True,
         }
+
+    def take_damage(self, amount, game_instance=None, damage_type=None):
+        damage_taken = super().take_damage(amount, game_instance, damage_type)
+        if (
+            self.alive
+            and not self.phase_two_started
+            and self.hp <= self.max_hp * 0.4
+        ):
+            self.phase_two_started = True
+            mouther = GreatGibberingMouther(self.x, self.y)
+            self.name = mouther.name
+            self.char = mouther.char
+            self.color = mouther.color
+            self.attack_style_defenses = mouther.attack_style_defenses
+            self.hp = mouther.hp
+            self.max_hp = mouther.max_hp
+            self.attack_bonus = mouther.attack_bonus
+            self.armor_class = mouther.armor_class
+            self.monster_die_type = mouther.monster_die_type
+            self.damage_modifier = mouther.damage_modifier
+            self.detection_range = mouther.detection_range
+            self.num_damage_dice = mouther.num_damage_dice
+            self.is_intelligent = mouther.is_intelligent
+
+            self.footprint_size = mouther.footprint_size
+
+            self.monster_abilities = mouther.monster_abilities
+
+            self.saving_throw_proficiencies = mouther.saving_throw_proficiencies
+            self.is_ranged = False
+            self.monster_abilities = []
+
+            if game_instance:
+                game_instance.message_log.add_message(
+                    "The Cult Hierophant's form melts into a Great Gibbering Mouther!",
+                    (255, 100, 100),
+                )
+
+        return damage_taken
 
 class WilloWisp(Monster):
     def __init__(self, x, y):
