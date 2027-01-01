@@ -1,0 +1,58 @@
+{
+  "id": "herbalists_moonpetals",
+  "type": "location_gather",
+  "title": "Herbalist's Moonpetals",
+  "description": "A local herbalist needs moonpetals from a nearby flower patch. Find the patch, gather three petals, report back to the notice board, then speak with the innkeeper for your reward.",
+  "poster": {
+    "title": "NEEDED",
+    "task": "Gather 3 Moonpetals",
+    "graphic": "ff",
+    "description": "Find the flower patch and gather three moonpetals. No fighting is needed."
+  },
+  "parchment_hint": "The flower patch is no more than {max_chunk_distance} chunks from this board.",
+  "location": {
+    "max_chunk_distance": 2,
+    "trigger_radius": 6,
+    "excluded_biomes": [
+      "ocean",
+      "mountains"
+    ],
+    "exclude_water": true,
+    "exclude_mountain_tiles": true,
+    "exclude_structures": true
+  },
+  "gather": {
+    "spawn_radius": 4,
+    "arrival_message": "You find a patch of moonpetals. Gather the flowers and bring them back.",
+    "no_spawn_message": "There isn't enough safe ground to gather the moonpetals here. The marker remains."
+  },
+  "objective": {
+    "item_name": "Moonpetal",
+    "display_name": "Moonpetals",
+    "item_description": "A pale flower gathered for the herbalist's request.",
+    "item_char": "ff",
+    "required_count": 3
+  },
+  "turn_in": {
+    "location": "quest_board",
+    "innkeeper": "innkeeper",
+    "encounter_complete_message": "You found the moonpetal patch. Gather the flowers and return to the notice board.",
+    "reported_message": "The board records your completed gathering request. Speak with the innkeeper to claim your reward."
+  },
+  "reward": {
+    "gold": 6,
+    "message": "The innkeeper pays you {gold} gold for completing the request."
+  },
+  "messages": {
+    "inventory_full": "Your inventory is full; the parchment stays on the board.",
+    "no_safe_destination": "No safe flower patch is available nearby. Check the board again later.",
+    "accepted": "Request accepted: {title}. Follow the ! marker.",
+    "trophy_drop": "You gathered a quest item: {item_name}!",
+    "abandoned": "You abandon {title}.",
+    "progress_location": "Reach the marked flower patch ({progress}).",
+    "progress_items": "Gather {required} {items} ({progress}).",
+    "travel_hint": "Travel to the ! marker to find the flower patch.",
+    "defeat_hint": "Gather the moonpetals at the marked location.",
+    "collect_hint": "The flower patch is found; collect the moonpetals."
+  }
+}

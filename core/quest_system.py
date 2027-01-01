@@ -29,15 +29,18 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
             raise ValueError(f"Quest definition {path} must have a non-empty id")
         if quest_id in definitions:
             raise ValueError(f"Duplicate quest id {quest_id!r} in {path}")
-        if definition.get("type") != "location_bounty":
+        quest_type = definition.get("type")
+        if quest_type not in ("location_bounty", "location_gather"):
             raise ValueError(f"Unsupported quest type in {path}: {definition.get('type')!r}")
 
-        for section_name in ("location", "encounter", "objective", "turn_in", "reward", "messages", "poster"):
+        for section_name in ("location", "objective", "turn_in", "reward", "messages", "poster"):
             if not isinstance(definition.get(section_name), dict):
                 raise ValueError(f"Quest definition {path} must include a {section_name!r} object")
+        activity_section = "encounter" if quest_type == "location_bounty" else "gather"
+        if not isinstance(definition.get(activity_section), dict):
+            raise ValueError(f"Quest definition {path} must include an {activity_section!r} object")
         required_fields = {
             "location": ("excluded_biomes",),
-            "encounter": ("monster", "arrival_message", "no_spawn_message"),
             "objective": ("item_name", "item_description", "required_count"),
             "turn_in": ("location", "innkeeper", "encounter_complete_message", "reported_message"),
             "reward": ("gold", "message"),
@@ -48,6 +51,13 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
             ),
             "poster": ("title", "task", "graphic", "description"),
         }
+        required_fields[activity_section] = (
+            ("monster", "count", "spawn_radius", "arrival_message", "no_spawn_message")
+            if quest_type == "location_bounty"
+            else ("spawn_radius", "arrival_message", "no_spawn_message")
+        )
+        if quest_type == "location_gather":
+            required_fields["objective"] += ("item_char",)
         for section_name, fields in required_fields.items():
             missing = [field for field in fields if field not in definition[section_name]]
             if missing:
@@ -61,32 +71,40 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
             value = definition["poster"][field]
             if not isinstance(value, str) or not value:
                 raise ValueError(f"Quest definition {path} poster.{field} must be a non-empty string")
-        for section, field in (
+        numeric_fields = [
             ("location", "max_chunk_distance"),
             ("location", "trigger_radius"),
-            ("encounter", "count"),
-            ("encounter", "spawn_radius"),
             ("objective", "required_count"),
             ("reward", "gold"),
-        ):
+            (activity_section, "spawn_radius"),
+        ]
+        if quest_type == "location_bounty":
+            numeric_fields.append(("encounter", "count"))
+        for section, field in numeric_fields:
             value = definition[section].get(field)
             if type(value) is not int or value < 0:
                 raise ValueError(f"Quest definition {path} has invalid {section}.{field}: {value!r}")
-        if definition["encounter"]["count"] < 1:
+        if quest_type == "location_bounty" and definition["encounter"]["count"] < 1:
             raise ValueError(f"Quest definition {path} encounter.count must be at least 1")
         if definition["objective"]["required_count"] < 1:
             raise ValueError(f"Quest definition {path} objective.required_count must be at least 1")
         if not isinstance(definition["location"].get("excluded_biomes"), list):
             raise ValueError(f"Quest definition {path} location.excluded_biomes must be a list")
-        if not isinstance(definition["encounter"].get("monster"), str):
+        if quest_type == "location_bounty" and not isinstance(definition["encounter"].get("monster"), str):
             raise ValueError(f"Quest definition {path} encounter.monster must be a string")
         string_fields = {
-            "encounter": ("monster", "arrival_message", "no_spawn_message"),
             "objective": ("item_name", "item_description"),
             "turn_in": ("location", "innkeeper", "encounter_complete_message", "reported_message"),
             "reward": ("message",),
             "messages": required_fields["messages"],
+            activity_section: (
+                ("monster", "arrival_message", "no_spawn_message")
+                if quest_type == "location_bounty"
+                else ("arrival_message", "no_spawn_message")
+            ),
         }
+        if quest_type == "location_gather":
+            string_fields["objective"] += ("item_char",)
         for section_name, fields in string_fields.items():
             for field in fields:
                 if not isinstance(definition[section_name][field], str):
@@ -98,12 +116,13 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
         for field in ("exclude_water", "exclude_mountain_tiles", "exclude_structures"):
             if not isinstance(definition["location"].get(field), bool):
                 raise ValueError(f"Quest definition {path} location.{field} must be a boolean")
-        minimum_distance = definition["encounter"].get("minimum_distance_from_destination", 1)
-        if type(minimum_distance) is not int or minimum_distance < 0:
-            raise ValueError(
-                f"Quest definition {path} has invalid encounter.minimum_distance_from_destination: "
-                f"{minimum_distance!r}"
-            )
+        if quest_type == "location_bounty":
+            minimum_distance = definition["encounter"].get("minimum_distance_from_destination", 1)
+            if type(minimum_distance) is not int or minimum_distance < 0:
+                raise ValueError(
+                    f"Quest definition {path} has invalid encounter.minimum_distance_from_destination: "
+                    f"{minimum_distance!r}"
+                )
 
         definitions[quest_id] = definition
 
@@ -209,7 +228,16 @@ class QuestManager:
             chunk = game._ensure_overworld_chunk(chunk_coord)
             game_map = chunk["map"]
             structure_positions = chunk.get("structure_positions", set())
-            encounter = self.definition["encounter"]
+            activity = (
+                self.definition["encounter"]
+                if self.definition["type"] == "location_bounty"
+                else self.definition["gather"]
+            )
+            site_count = (
+                activity["count"]
+                if self.definition["type"] == "location_bounty"
+                else self.required_count
+            )
             occupied = {
                 (entity.x, entity.y)
                 for entity in chunk["population"]
@@ -225,12 +253,12 @@ class QuestManager:
                 and (not location.get("exclude_water", True) or not is_water_tile(game_map.tiles[y][x]))
                 and (not location.get("exclude_mountain_tiles", True) or game_map.tiles[y][x] is not mountain)
             }
-            if len(land_positions) < encounter["count"] + 1:
+            if len(land_positions) < site_count + 1:
                 continue
 
             sites = list(land_positions)
             random.shuffle(sites)
-            spawn_radius = encounter["spawn_radius"]
+            spawn_radius = activity["spawn_radius"]
             for x, y in sites:
                 nearby_spawn_sites = sum(
                     (x + dx, y + dy) in land_positions
@@ -238,7 +266,7 @@ class QuestManager:
                     for dx in range(-spawn_radius, spawn_radius + 1)
                     if max(abs(dx), abs(dy)) > 1
                 )
-                if nearby_spawn_sites >= encounter["count"]:
+                if nearby_spawn_sites >= site_count:
                     return chunk_coord, (x, y)
 
         return None
@@ -311,34 +339,51 @@ class QuestManager:
         if max(abs(game.player.x - x), abs(game.player.y - y)) > trigger_radius:
             return False
 
-        monsters = game.spawn_quest_location_encounter(
-            self.run_id,
-            self.destination_position,
-            self.definition,
-        )
-        if len(monsters) < self.definition["encounter"]["count"]:
+        if self.definition["type"] == "location_gather":
+            found_items = game.spawn_quest_location_gatherables(
+                self.run_id,
+                self.destination_position,
+                self.definition,
+            )
+            required_count = self.required_count
+            activity = self.definition["gather"]
+        else:
+            found_items = game.spawn_quest_location_encounter(
+                self.run_id,
+                self.destination_position,
+                self.definition,
+            )
+            required_count = self.definition["encounter"]["count"]
+            activity = self.definition["encounter"]
+        if len(found_items) < required_count:
             if not self._spawn_retry_notified:
                 game.message_log.add_message(
-                    self.definition["encounter"]["no_spawn_message"],
+                    activity["no_spawn_message"],
                     (255, 180, 100),
                 )
                 self._spawn_retry_notified = True
             return False
 
         self.encounter_started = True
-        self.encounter_monster_ids = {id(monster) for monster in monsters}
+        self.encounter_monster_ids = {id(monster) for monster in found_items} if self.definition["type"] == "location_bounty" else set()
+        if self.definition["type"] == "location_gather":
+            self.location_complete = True
         self._spawn_retry_notified = False
         game.minimap_needs_redraw = True
         game.message_log.add_message(
-            self.definition["encounter"]["arrival_message"],
-            (255, 120, 80),
+            activity["arrival_message"],
+            (180, 220, 255) if self.definition["type"] == "location_gather" else (255, 120, 80),
         )
         return True
 
     def record_monster_kill(self, monster, game):
         if getattr(monster, "_quest_kill_reported", False):
             return
-        if self.status != "active" or getattr(monster, "quest_run_id", None) != self.run_id:
+        if (
+            self.status != "active"
+            or self.definition["type"] != "location_bounty"
+            or getattr(monster, "quest_run_id", None) != self.run_id
+        ):
             return
         monster._quest_kill_reported = True
 

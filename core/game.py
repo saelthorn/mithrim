@@ -389,7 +389,7 @@ from items.items import (
     iron_dagger, silver_dagger, iron_short_sword, bronze_short_sword, iron_long_sword, steel_long_sword, oak_staff, 
     apprentices_staff, pole_arm, steel_battle_axe, steel_rapier, iron_hammer, steel_maul, steel_mace, dwarven_flail, 
     round_shield, kite_shield, tower_shield, dragonsbane_warhammer,
-    Helmet, Boots, FocusItem,
+    Helmet, Boots, FocusItem, QuestParchment, QuestTrophy,
     leather_cap, iron_helmet, steel_helmet, great_helm, mages_circlet, hood_of_shadows,
     leather_boots, iron_greaves, boots_of_speed, boots_of_stealth, dwarven_stompers,
     format_price, GOLD, clone_item, reset_unique_items,
@@ -3123,6 +3123,67 @@ class Game:
         self.turn_order.extend(spawned)
         self._resort_turn_order_preserving_current()
         return spawned
+
+    def spawn_quest_location_gatherables(self, quest_run_id, destination, quest_definition):
+        """Place quest resources around a discovered location for normal pickup."""
+        chunk = self.overworld_chunks.get(self.overworld_chunk_coord)
+        if chunk is None or self.game_state != GameState.OVERWORLD:
+            raise RuntimeError("Quest gathering requires a loaded overworld chunk")
+
+        gather = quest_definition["gather"]
+        location = quest_definition["location"]
+        objective = quest_definition["objective"]
+        center_x, center_y = destination
+        occupied = {
+            (entity.x, entity.y)
+            for entity in self.entities
+            if getattr(entity, "alive", True)
+        }
+        occupied.add((self.player.x, self.player.y))
+        occupied.update(
+            (item.x, item.y)
+            for item in self.game_map.items_on_ground
+        )
+        structure_positions = chunk.get("structure_positions", set())
+        radius = gather["spawn_radius"]
+
+        candidates = []
+        for dy in range(-radius, radius + 1):
+            for dx in range(-radius, radius + 1):
+                if max(abs(dx), abs(dy)) <= 1:
+                    continue
+                x, y = center_x + dx, center_y + dy
+                if not (0 <= x < self.game_map.width and 0 <= y < self.game_map.height):
+                    continue
+                tile = self.game_map.tiles[y][x]
+                if (
+                    (x, y) in occupied
+                    or (location.get("exclude_structures", True) and (x, y) in structure_positions)
+                    or not self.game_map.is_walkable(x, y)
+                    or (location.get("exclude_water", True) and is_water_tile(tile))
+                    or (location.get("exclude_mountain_tiles", True) and tile is mountain)
+                ):
+                    continue
+                candidates.append((x, y))
+
+        random.shuffle(candidates)
+        required_count = quest_definition["objective"]["required_count"]
+        if len(candidates) < required_count:
+            return []
+
+        gatherables = []
+        for x, y in candidates[:required_count]:
+            item = QuestTrophy(
+                quest_run_id,
+                objective["item_name"],
+                objective["item_description"],
+                char=objective["item_char"],
+            )
+            item.x, item.y = x, y
+            gatherables.append(item)
+
+        self.game_map.items_on_ground.extend(gatherables)
+        return gatherables
 
     def _filter_world_encounter_spawn_candidates(self, candidates):
         """Keep only tiles that are still walkable and unoccupied at spawn time.

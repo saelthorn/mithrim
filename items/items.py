@@ -324,9 +324,15 @@ class QuestTrophy(Item):
     stackable = True
     max_stack = 20
 
-    def __init__(self, quest_id, name, description):
-        super().__init__(name, "qt", (190, 170, 140), description, price=0)
+    def __init__(self, quest_id, name, description, char="qt"):
+        super().__init__(name, char, (190, 170, 140), description, price=0)
         self.quest_id = quest_id
+
+    def can_stack_with(self, other):
+        return (
+            super().can_stack_with(other)
+            and self.quest_id == getattr(other, "quest_id", None)
+        )
 
 
 # ── Books (content/books/*.json) ─────────────────────────────────────────
