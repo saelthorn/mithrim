@@ -6,11 +6,13 @@ import json
 import uuid
 import copy
 import tracemalloc      # Lifesaver
+from collections import deque
 from pathlib import Path
 from enum import Enum
 from types import SimpleNamespace
 
 WORLD_MAP_ZOOM_STEP = 1.5  # multiplier per +/- press on the world map (M), see handle_world_map_input()
+OVERWORLD_SPAWN_SAFE_WATER_DISTANCE = 16
 
 
 class GameState:
@@ -5320,40 +5322,86 @@ class Game:
         self.chunk_transition_alpha = 0
 
     def _find_overworld_start_position(self):
-        """Find the nearest walkable, dry tile in the current overworld chunk."""
+        """Find suitable walkable land, preferring a safe distance from water."""
         from world.tile import grass, ground, tall_grass, clearing, meadow, flower_field
 
         width, height = self.game_map.width, self.game_map.height
         center_x, center_y = width // 2, height // 2
         preferred_tiles = {grass, ground, tall_grass, clearing, meadow, flower_field}
+        preferred_candidates = []
+        fallback_candidates = []
 
-        def is_safe_start_tile(x, y):
-            if not self.game_map.is_walkable(x, y):
-                return False
-            tile = self.game_map.tiles[y][x]
-            return tile in preferred_tiles and not is_water_tile(tile)
-
-        def is_any_safe_tile(x, y):
-            if not self.game_map.is_walkable(x, y):
-                return False
-            return not is_water_tile(self.game_map.tiles[y][x])
-
-        for radius in range(max(width, height)):
-            for dx in range(-radius, radius + 1):
-                for dy in range(-radius, radius + 1):
-                    x, y = center_x + dx, center_y + dy
-                    if 0 <= x < width and 0 <= y < height:
-                        if is_safe_start_tile(x, y):
-                            return x, y
-
-        # Some generated chunks have no preferred grass/clearing tile near
-        # their center (for example, a coast dominated by roads or other dry
-        # terrain). Search every tile for any walkable dry alternative before
-        # considering the chunk unusable.
         for y in range(height):
             for x in range(width):
-                if is_any_safe_tile(x, y):
-                    return x, y
+                if not self.game_map.is_walkable(x, y):
+                    continue
+                tile = self.game_map.tiles[y][x]
+                if is_water_tile(tile):
+                    continue
+                fallback_candidates.append((x, y))
+                if tile in preferred_tiles:
+                    preferred_candidates.append((x, y))
+
+        land_candidates = preferred_candidates or fallback_candidates
+        if land_candidates:
+            distances = [[None for _ in range(width)] for _ in range(height)]
+            water_queue = deque()
+            for y in range(height):
+                for x in range(width):
+                    if is_water_tile(self.game_map.tiles[y][x]):
+                        distances[y][x] = 0
+                        water_queue.append((x, y))
+
+            while water_queue:
+                x, y = water_queue.popleft()
+                next_distance = distances[y][x] + 1
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        nx, ny = x + dx, y + dy
+                        if (
+                            (dx == 0 and dy == 0)
+                            or not (0 <= nx < width and 0 <= ny < height)
+                            or distances[ny][nx] is not None
+                        ):
+                            continue
+                        distances[ny][nx] = next_distance
+                        water_queue.append((nx, ny))
+
+            def has_safe_water_distance(position):
+                x, y = position
+                return (
+                    distances[y][x] is None
+                    or distances[y][x] >= OVERWORLD_SPAWN_SAFE_WATER_DISTANCE
+                )
+
+            safe_preferred = [
+                position for position in preferred_candidates
+                if has_safe_water_distance(position)
+            ]
+            safe_fallback = [
+                position for position in fallback_candidates
+                if has_safe_water_distance(position)
+            ]
+            safe_candidates = safe_preferred or safe_fallback
+            if safe_candidates:
+                return min(
+                    safe_candidates,
+                    key=lambda position: (
+                        (position[0] - center_x) ** 2
+                        + (position[1] - center_y) ** 2
+                    ),
+                )
+
+            def candidate_rank(position):
+                x, y = position
+                distance_from_water = distances[y][x]
+                return (
+                    -(distance_from_water if distance_from_water is not None else width + height),
+                    (x - center_x) ** 2 + (y - center_y) ** 2,
+                )
+
+            candidates = preferred_candidates or fallback_candidates
+            return min(candidates, key=candidate_rank)
 
         raise RuntimeError(
             f"Overworld chunk {self.overworld_chunk_coord} has no walkable dry tile for player spawn"
