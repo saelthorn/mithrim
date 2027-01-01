@@ -3907,10 +3907,25 @@ class Game:
         _resolve_world_encounter_aftermath_choice()) without triggering
         that fallback.
         """
+        companion_position = (source_entity.x, source_entity.y)
+        occupied_positions = {(self.player.x, self.player.y)}
+        occupied_positions.update(
+            (entity.x, entity.y)
+            for entity in self.entities
+            if entity is not source_entity and getattr(entity, "alive", True)
+        )
+        if (
+            companion_position in occupied_positions
+            or not self.game_map.is_walkable(*companion_position)
+        ):
+            companion_position = self._find_open_tile_near_player(
+                occupied_positions, allow_water=True
+            )
+
         self._remove_entity_from_world(source_entity)
 
         companion = EscortCompanion(
-            source_entity.x, source_entity.y,
+            *companion_position,
             char=getattr(source_entity, "char", "c"),
             name=getattr(source_entity, "name", "Companion"),
             color=getattr(source_entity, "color", (200, 200, 150)),
@@ -4305,9 +4320,10 @@ class Game:
         )
         current_target = getattr(follower, "_follow_target", None)
         if current_target is self.player:
-            return current_target
+            current_target = None
         if (
-            any(entity is current_target and entity is not follower for entity in followers)
+            current_target is not None
+            and any(entity is current_target and entity is not follower for entity in followers)
             and _chebyshev_distance(
                 current_target.x, current_target.y, self.player.x, self.player.y
             ) < follower_distance
@@ -5246,7 +5262,9 @@ class Game:
             if getattr(entity, "alive", True)
         )
         for companion in self.companions:
-            companion.x, companion.y = self._find_open_tile_near_player(taken_positions)
+            companion.x, companion.y = self._find_open_tile_near_player(
+                taken_positions, allow_water=True
+            )
             taken_positions.add((companion.x, companion.y))
         # Combat companions carry over the same way -- they're meant to
         # stay with the player across chunk boundaries too, not just
@@ -5279,27 +5297,23 @@ class Game:
         self.minimap_needs_redraw = True  # New map, redraw minimap
         self.quest_manager.on_player_moved(self)
 
-    def _find_open_tile_near_player(self, taken_positions, max_radius=4):
+    def _find_open_tile_near_player(self, taken_positions, max_radius=4, allow_water=False):
         """
-        Find a walkable, non-water tile near the player that isn't
-        already in `taken_positions` -- used by generate_overworld_map()
-        to give each escort companion its own tile after a chunk
-        transition instead of stacking them on an occupied tile.
+        Find a walkable tile that isn't already in
+        `taken_positions` -- used when placing followers after transitions.
 
         Searches outward ring by ring (Chebyshev distance) from the
         player so the closest available spot always wins, and always
         adds its own result to nothing -- the caller is responsible for
         adding the returned position to `taken_positions` before asking
-        for the next one, so two calls in a row never collide. After the
-        nearby search, it continues across the whole map rather than
-        returning an occupied tile.
+        for the next one, so two calls in a row never collide.
 
-        Raises if the map has no unoccupied walkable dry tile. Sharing a
-        tile would hide one entity and can make a rescued victim appear
-        to overlap a companion.
+        If the map has no available tile, use the player's tile as a
+        temporary fallback. Followers will move away as soon as a free
+        tile becomes available.
         """
         width, height = self.game_map.width, self.game_map.height
-        for radius in range(1, max(max_radius, width, height)):
+        for radius in range(1, max(max_radius, width, height) + 1):
             for dx in range(-radius, radius + 1):
                 for dy in range(-radius, radius + 1):
                     if max(abs(dx), abs(dy)) != radius:
@@ -5309,10 +5323,12 @@ class Game:
                         continue
                     if (x, y) in taken_positions:
                         continue
-                    if not self.game_map.is_walkable(x, y) or is_water_tile(self.game_map.tiles[y][x]):
+                    if not self.game_map.is_walkable(x, y):
+                        continue
+                    if not allow_water and is_water_tile(self.game_map.tiles[y][x]):
                         continue
                     return (x, y)
-        raise RuntimeError("No unoccupied walkable dry tile available for entity placement")
+        return (self.player.x, self.player.y)
 
     def _start_chunk_transition(self, chunk_coord, spawn_pos):
         """
@@ -5820,6 +5836,11 @@ class Game:
         # just landed, same reasoning as generate_level()'s fresh-
         # generation path uses for a level visited for the first time.
         taken_positions = {(self.player.x, self.player.y)}
+        taken_positions.update(
+            (entity.x, entity.y)
+            for entity in cached["entities"]
+            if getattr(entity, "alive", True)
+        )
         for companion in self.combat_companions:
             companion.x, companion.y = self._find_open_tile_near_player(taken_positions)
             taken_positions.add((companion.x, companion.y))
@@ -5994,6 +6015,11 @@ class Game:
         # near the player, same reasoning as generate_overworld_map()'s
         # chunk-transition repositioning.
         taken_positions = {(self.player.x, self.player.y)}
+        taken_positions.update(
+            (prisoner.x, prisoner.y)
+            for prisoner in prison_prisoners
+            if getattr(prisoner, "alive", True)
+        )
         for companion in self.combat_companions:
             companion.x, companion.y = self._find_open_tile_near_player(taken_positions)
             taken_positions.add((companion.x, companion.y))

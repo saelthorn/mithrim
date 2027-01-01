@@ -229,6 +229,23 @@ class EscortCompanion(SummonedEntity):
         if not self.alive:
             return
 
+        if not self._is_free(self.x, self.y, game_map, game_instance):
+            position = self._find_free_tile(game_map, game_instance)
+            if position is None:
+                if not getattr(self, "_no_open_tile_notified", False):
+                    game_instance.message_log.add_message(
+                        f"{self.name} cannot find an open tile to move to.",
+                        self.color,
+                    )
+                    self._no_open_tile_notified = True
+                return
+            self.x, self.y = position
+            self._owner_path = None
+            self._owner_path_target = None
+            self._debug_path = None
+            self._no_open_tile_notified = False
+            return
+
         self._debug_path = None
         target = game_instance.get_follow_target(self)
         update_follow_state(self, self.owner, target, self.FOLLOW_DISTANCE)
@@ -297,6 +314,20 @@ class EscortCompanion(SummonedEntity):
             else:
                 reset_follow_failures(self, target)
 
+    def _find_free_tile(self, game_map, game_instance):
+        """Find the nearest walkable tile not occupied by the party or blockers."""
+        for radius in range(1, max(game_map.width, game_map.height) + 1):
+            for dx in range(-radius, radius + 1):
+                for dy in range(-radius, radius + 1):
+                    if max(abs(dx), abs(dy)) != radius:
+                        continue
+                    x, y = self.x + dx, self.y + dy
+                    if not (0 <= x < game_map.width and 0 <= y < game_map.height):
+                        continue
+                    if self._is_free(x, y, game_map, game_instance):
+                        return x, y
+        return None
+
     def _is_free(self, x, y, game_map, game_instance):
         """
         Whether (x, y) is walkable and not currently occupied -- by an
@@ -317,7 +348,12 @@ class EscortCompanion(SummonedEntity):
         if not game_map.is_walkable(x, y):
             return False
         for entity in game_instance.entities:
-            if entity is self or entity.x != x or entity.y != y:
+            if (
+                entity is self
+                or not getattr(entity, "alive", True)
+                or entity.x != x
+                or entity.y != y
+            ):
                 continue
             if entity is self.owner or isinstance(entity, EscortCompanion):
                 return False
