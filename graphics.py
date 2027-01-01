@@ -481,12 +481,12 @@ def setup_tile_mapping():
 
         'sba': (8 * CELL_DIM, 13 * CELL_DIM),  # Steel Battleaxe
         'dba': (8 * CELL_DIM, 14 * CELL_DIM),  # Dwarven Battleaxe
-        'pla': (8 * CELL_DIM, 15 * CELL_DIM),  # Polearm
+        'pla': (8 * CELL_DIM, 15 * CELL_DIM),  # Iron Polearm
 
         'oas': (7 * CELL_DIM, 13 * CELL_DIM),  # Oak Staff
         'aps': (7 * CELL_DIM, 14 * CELL_DIM),  # Apprentice's Staff
         'som': (7 * CELL_DIM, 15 * CELL_DIM),  # Staff of Magi
-        'qts': (7 * CELL_DIM, 16 * CELL_DIM),  # Sturdy Quarterstaff
+        'qst': (7 * CELL_DIM, 16 * CELL_DIM),  # Sturdy Quarterstaff
 
         'srp': (9 * CELL_DIM, 13 * CELL_DIM),  # Steel Rapier
         'dlr': (9 * CELL_DIM, 14 * CELL_DIM),  # Duelists Rapier

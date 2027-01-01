@@ -50,7 +50,7 @@ from core.status_effects import (
 
 from items.items import ( 
     torch, Food, Potion, holy_symbol, throwing_knife, bread, green_apple, iron_long_sword, steel_mace, 
-    chainmail_armor, iron_short_sword, pole_arm, steel_long_sword, steel_battle_axe, oak_staff, padded_armor, 
+    chainmail_armor, iron_short_sword, iron_polearm, steel_long_sword, steel_battle_axe, oak_staff, padded_armor, 
     half_plate_armor, iron_dagger, silver_dagger, dragonsbane_warhammer, glass_orb, robes, lesser_healing_potion, 
     greater_healing_potion, thieves_tools, round_shield, kite_shield, tower_shield, spell_book, staff_of_magi, 
     scale_mail_armor, sturdy_quarterstaff, leather_cap, iron_helmet, steel_helmet, hood_of_shadows, great_helm, 

@@ -9,7 +9,7 @@ from items.items import (
     Potion, Weapon, Armor, Chest, lesser_healing_potion, greater_healing_potion, wood_plank, meat, green_apple, fromage, 
     bread, mushroom, CampfireKit, torch, padded_armor, studded_leather_armor, chainmail_armor, half_plate_armor, robes, 
     iron_dagger, silver_dagger, iron_short_sword, bronze_short_sword, iron_long_sword, steel_long_sword, oak_staff, 
-    apprentices_staff, pole_arm, steel_battle_axe, steel_rapier, iron_hammer, steel_maul, steel_mace, dwarven_flail, 
+    apprentices_staff, iron_polearm, steel_battle_axe, steel_rapier, iron_hammer, steel_maul, steel_mace, dwarven_flail, 
     round_shield, kite_shield, tower_shield, clone_item
     )
 
@@ -2913,7 +2913,7 @@ class Centaur(Monster):
         self.is_intelligent = True
 
         self.loot_table = [
-            (pole_arm, 0.75),
+            (iron_polearm, 0.75),
             (studded_leather_armor, 0.50),
             (meat, 0.25)
         ]
@@ -3035,7 +3035,7 @@ class Lizardfolk(Monster):
         self.is_intelligent = True
 
         self.loot_table = [
-            (pole_arm, 0.75)
+            (iron_polearm, 0.75)
         ]        
 
         self.saving_throw_proficiencies = {
@@ -4627,7 +4627,7 @@ class LizardfolkChieftain(Monster):
         ]
         self.loot_table = [
             (greater_healing_potion, 0.75),
-            (pole_arm, 0.75),
+            (iron_polearm, 0.75),
             (round_shield, 0.4),
         ]
 

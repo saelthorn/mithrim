@@ -764,9 +764,9 @@ WEAPON_CATEGORIES = {
     "Orb": ["Glass Orb", "Orb of Chaos"],
     "Shortsword": ["Iron Short Sword", "Bronze Short Sword", "Flameheart Short Sword"],
     "Longsword": ["Steel Long Sword", "Iron Long Sword", "Adamantine Long Sword"],
-    "Quarterstaff": ["Oak Staff", "Apprentice's Staff", "Staff of the Magi"],
+    "Quarterstaff": ["Oak Staff", "Apprentice's Staff", "Staff of the Magi", "Sturdy Quarterstaff"],
     "Battleaxe": ["Steel Battle Axe", "Dwarven Battle Axe"],
-    "Polearm": ["Polearm"],
+    "Polearm": ["Iron Polearm"],
     "Rapier": ["Steel Rapier", "Duelists Rapier"],
     "Hammer": ["Iron Hammer", "Dragonsbane Warhammer", "Steel Maul"],
     "Mace": ["Steel Mace"],
@@ -1037,8 +1037,8 @@ dwarven_battle_axe = Weapon(
     category="Battleaxe"
 )
 
-pole_arm = Weapon(
-    name="Pole Arm",
+iron_polearm = Weapon(
+    name="Iron Polearm",
     char="pla",
     color=(150, 150, 150),
     description="A battle tested axe.",
@@ -1483,7 +1483,7 @@ _LOOT_TIER_2 = [
     lesser_healing_potion, greater_healing_potion,
     fromage, meat, bread,
     silver_dagger, iron_long_sword, steel_long_sword,
-    steel_rapier, steel_battle_axe, pole_arm,
+    steel_rapier, steel_battle_axe, iron_polearm,
     steel_mace, dwarven_flail, glass_orb,
     studded_leather_armor, chainmail_armor, scale_mail_armor,
     kite_shield, round_shield,
