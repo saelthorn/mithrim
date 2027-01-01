@@ -3,6 +3,12 @@
   "type": "location_bounty",
   "title": "Goblin Ear Bounty",
   "description": "A goblin band has been sighted near the marked location. Travel there to face them, collect three goblin ears, report the bounty at the notice board, then speak with the innkeeper for your reward.",
+  "poster": {
+    "title": "WANTED",
+    "task": "Bring back 3 Goblin Ears",
+    "graphic": "GB",
+    "description": "A goblin band has been sighted near the marked location. Travel there to face them, collect three goblin ears, report the bounty at the notice board, then speak with the innkeeper for your reward."
+  },
   "parchment_hint": "The marked location is no more than {max_chunk_distance} chunks from this board.",
   "location": {
     "max_chunk_distance": 2,

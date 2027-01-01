@@ -643,6 +643,7 @@ class Game:
         self._innkeeper_menu_return_state = GameState.OVERWORLD  # Where INNKEEPER_MENU itself returns to (see open_innkeeper_menu())
         self._quest_board_return_state = GameState.OVERWORLD
         self._quest_board_chunk = self.overworld_chunk_coord
+        self._quest_board_page = 0
         self._quest_abandon_confirmation = False
         self._companion_menu_target = None  # CombatCompanion awaiting player's stance/dismiss choice
         self._companion_menu_return_state = GameState.OVERWORLD  # Where COMPANION_MENU itself returns to (see open_companion_menu())
@@ -4415,6 +4416,7 @@ class Game:
     def open_quest_board_menu(self):
         self._quest_board_return_state = self.game_state
         self._quest_board_chunk = self.overworld_chunk_coord
+        self._quest_board_page = 0
         self._quest_abandon_confirmation = False
         self.game_state = GameState.QUEST_BOARD_MENU
 
@@ -4428,7 +4430,36 @@ class Game:
                 self._quest_abandon_confirmation = False
             return
 
-        if key in (pygame.K_ESCAPE, pygame.K_f, pygame.K_2):
+        if key in (pygame.K_ESCAPE, pygame.K_f):
+            self.game_state = self._quest_board_return_state
+            return
+
+        if self.quest_manager.status == "available":
+            quest_ids = sorted(
+                self.quest_manager.quest_definitions,
+                key=lambda quest_id: self.quest_manager.quest_definitions[quest_id]["title"].casefold(),
+            )
+            page_size = 5
+            page_count = max(1, (len(quest_ids) + page_size - 1) // page_size)
+            if key == pygame.K_LEFT:
+                self._quest_board_page = (self._quest_board_page - 1) % page_count
+                return
+            if key == pygame.K_RIGHT:
+                self._quest_board_page = (self._quest_board_page + 1) % page_count
+                return
+
+            if pygame.K_1 <= key <= pygame.K_5:
+                slot_index = key - pygame.K_1
+                quest_index = self._quest_board_page * page_size + slot_index
+                if quest_index < len(quest_ids):
+                    self.quest_manager.accept(
+                        self,
+                        self._quest_board_chunk,
+                        quest_ids[quest_index],
+                    )
+            return
+
+        if key == pygame.K_2:
             self.game_state = self._quest_board_return_state
             return
 
@@ -4439,9 +4470,7 @@ class Game:
         if key != pygame.K_1:
             return
 
-        if self.quest_manager.status == "available":
-            self.quest_manager.accept(self, self._quest_board_chunk)
-        elif self.quest_manager.status == "active":
+        if self.quest_manager.status == "active":
             if not self.quest_manager.report(self, "quest_board"):
                 current = self.quest_manager.trophy_count(self.player)
                 if not self.quest_manager.location_complete:
@@ -10612,13 +10641,19 @@ class Game:
             font_body = pygame.font.Font(None, 16)
 
         manager = self.quest_manager
+        if manager.status == "available" and not self._quest_abandon_confirmation:
+            self._render_quest_board_offers(manager, font_title, font_body)
+            return
+
         PAD = 14
-        W = 480
-        H = 205
+        W = 560
+        H = 250
         sx = (config.GAME_AREA_WIDTH - W) // 2
         sy = (config.SCREEN_HEIGHT - H) // 2
         _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
-        _cc_heading(self.screen, "NOTICE BOARD", sx + PAD, sy + PAD, W - PAD * 2, font_title)
+        title_surf = font_title.render("NOTICE BOARD", True, (241, 211, 157))
+        self.screen.blit(title_surf, title_surf.get_rect(center=(sx + W // 2, sy + PAD + 8)))
+        pygame.draw.line(self.screen, (60, 48, 48), (sx + PAD, sy + PAD + 22), (sx + W - PAD, sy + PAD + 22))
 
         if self._quest_abandon_confirmation:
             detail = "Abandon this bounty? Its parchment, trophies, and active encounter will be removed."
@@ -10664,6 +10699,189 @@ class Game:
             ),
             (sx + PAD, sy + H - PAD - font_body.get_linesize()),
         )
+
+    def _render_quest_board_offers(self, manager, font_title, font_body):
+        dim = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 190))
+        self.screen.blit(dim, (0, 0))
+
+        width = min(int(config.GAME_AREA_WIDTH * 0.88), config.GAME_AREA_WIDTH - 24)
+        height = min(int(config.SCREEN_HEIGHT * 0.84), config.SCREEN_HEIGHT - 24)
+        sx = (config.GAME_AREA_WIDTH - width) // 2
+        sy = (config.SCREEN_HEIGHT - height) // 2
+
+        panel = pygame.Rect(sx, sy, width, height)
+        _cc_frame(self.screen, panel, fill=(19, 14, 19), inner=True)
+
+        pygame.draw.line(
+            self.screen,
+            (60, 48, 48),
+            (sx + 3, sy + 18),
+            (sx + width - 3, sy + 18),
+        )
+        plaque_width = min(300, int(width * 0.42))
+        plaque_height = 44
+        plaque = pygame.Rect(
+            panel.centerx - plaque_width // 2,
+            sy - 16,
+            plaque_width,
+            plaque_height,
+        )
+        pygame.draw.rect(self.screen, (19, 14, 19), plaque)
+        pygame.draw.rect(self.screen, (105, 85, 65), plaque, 2)
+        heading_font = pygame.font.SysFont("consolas", 20, bold=True)
+        heading = heading_font.render("NOTICE BOARD", True, (235, 210, 160))
+        self.screen.blit(heading, heading.get_rect(center=plaque.center))
+
+        quest_ids = sorted(
+            manager.quest_definitions,
+            key=lambda quest_id: manager.quest_definitions[quest_id]["title"].casefold(),
+        )
+        page_size = 5
+        page_count = max(1, (len(quest_ids) + page_size - 1) // page_size)
+        self._quest_board_page = min(self._quest_board_page, page_count - 1)
+        start_index = self._quest_board_page * page_size
+
+        content_left = sx + 18
+        content_top = sy + 46
+        content_width = width - 36
+        content_height = height - 96
+        notice_layout = (
+            (0.02, 0.02, 0.28, 0.74),
+            (0.37, 0.05, 0.26, 0.49),
+            (0.68, 0.01, 0.29, 0.48),
+            (0.34, 0.54, 0.30, 0.44),
+            (0.68, 0.52, 0.29, 0.46),
+        )
+        poster_title_font = pygame.font.SysFont("georgia", 20, bold=True)
+        poster_task_font = pygame.font.SysFont("georgia", 12, italic=True)
+        description_font = pygame.font.SysFont("consolas", 12)
+        footer_font = pygame.font.SysFont("consolas", 14)
+
+        for slot, (left_ratio, top_ratio, width_ratio, height_ratio) in enumerate(notice_layout):
+            note_x = content_left + int(content_width * left_ratio)
+            note_y = content_top + int(content_height * top_ratio)
+            note_width = int(content_width * width_ratio)
+            note_height = int(content_height * height_ratio)
+            rect = pygame.Rect(note_x, note_y, note_width, note_height)
+            quest_index = start_index + slot
+            if slot < page_size and quest_index < len(quest_ids):
+                definition = manager.quest_definitions[quest_ids[quest_index]]
+                poster = definition["poster"]
+                edge_points = [
+                    (rect.left + 4, rect.top + 2),
+                    (rect.left + note_width // 4, rect.top + 4),
+                    (rect.centerx, rect.top + 1),
+                    (rect.left + note_width * 3 // 4, rect.top + 3),
+                    (rect.right - 4, rect.top + 1),
+                    (rect.right - 1, rect.top + note_height // 4),
+                    (rect.right - 3, rect.centery),
+                    (rect.right, rect.top + note_height * 3 // 4),
+                    (rect.right - 4, rect.bottom - 4),
+                    (rect.left + note_width * 3 // 4, rect.bottom - 2),
+                    (rect.centerx, rect.bottom),
+                    (rect.left + note_width // 4, rect.bottom - 3),
+                    (rect.left + 3, rect.bottom - 1),
+                    (rect.left + 1, rect.top + note_height * 3 // 4),
+                    (rect.left + 3, rect.centery),
+                    (rect.left, rect.top + note_height // 4),
+                ]
+                shadow_points = [(x + 3, y + 4) for x, y in edge_points]
+                pygame.draw.polygon(self.screen, (9, 7, 9), shadow_points)
+                pygame.draw.polygon(self.screen, (219, 194, 151), edge_points)
+                pygame.draw.lines(self.screen, (128, 91, 55), True, edge_points, 1)
+
+                inner_pad = 9
+                text_width = note_width - inner_pad * 2
+                pygame.draw.circle(
+                    self.screen,
+                    (48, 38, 31),
+                    (rect.centerx, rect.top + 5),
+                    4,
+                )
+                pygame.draw.circle(
+                    self.screen,
+                    (176, 144, 99),
+                    (rect.centerx - 1, rect.top + 4),
+                    1,
+                )
+
+                title_lines = self._wrap_text(poster["title"], poster_title_font, text_width)
+                title_y = rect.top + inner_pad + 6
+                for line in title_lines[:2]:
+                    title = poster_title_font.render(line, True, (48, 36, 25))
+                    self.screen.blit(title, title.get_rect(center=(rect.centerx, title_y + poster_title_font.get_linesize() // 2)))
+                    title_y += poster_title_font.get_linesize()
+
+                task_lines = self._wrap_text(poster["task"], poster_task_font, text_width)
+                for line in task_lines[:2]:
+                    task = poster_task_font.render(line, True, (68, 49, 31))
+                    self.screen.blit(task, task.get_rect(center=(rect.centerx, title_y + poster_task_font.get_linesize() // 2)))
+                    title_y += poster_task_font.get_linesize()
+                pygame.draw.line(
+                    self.screen,
+                    (131, 98, 60),
+                    (rect.left + inner_pad, title_y + 2),
+                    (rect.right - inner_pad, title_y + 2),
+                )
+
+                graphic_size = min(
+                    int(note_width * 0.92),
+                    int(note_height * 0.48),
+                )
+                graphic_y = title_y + 7
+                graphic_code = poster["graphic"]
+                if graphic_code not in graphics.TILE_MAPPING:
+                    raise ValueError(
+                        f"Quest {definition['id']!r} poster uses unknown sprite {graphic_code!r}"
+                    )
+                graphics.draw_entity_pose(
+                    self.screen,
+                    rect.centerx - graphic_size // 2,
+                    graphic_y,
+                    graphic_code,
+                    tile_size=graphic_size,
+                )
+
+                description_y = graphic_y + graphic_size + 5
+                pygame.draw.line(
+                    self.screen,
+                    (131, 98, 60),
+                    (rect.left + inner_pad, description_y - 3),
+                    (rect.right - inner_pad, description_y - 3),
+                )
+                description_lines = self._wrap_text(
+                    poster["description"],
+                    description_font,
+                    text_width,
+                )
+                reward = definition.get("reward", {}).get("gold", 0)
+                reward_text = description_font.render(
+                    f"[{slot + 1}] Accept notice  |  {reward} gold",
+                    True,
+                    (111, 54, 35),
+                )
+                description_bottom = rect.bottom - inner_pad - reward_text.get_height() - 3
+                max_description_lines = max(
+                    1,
+                    (description_bottom - description_y) // description_font.get_linesize(),
+                )
+                for line in description_lines[:max_description_lines]:
+                    self.screen.blit(
+                        description_font.render(line, True, (67, 49, 33)),
+                        (rect.left + inner_pad, description_y),
+                    )
+                    description_y += description_font.get_linesize()
+
+                self.screen.blit(
+                    reward_text,
+                    (rect.left + inner_pad, rect.bottom - reward_text.get_height() - inner_pad),
+                )
+
+        page_label = f"Page {self._quest_board_page + 1}/{page_count}"
+        footer = f"1-5: take notice     LEFT/RIGHT: pages     ESC/F: close     {page_label}"
+        footer_surface = footer_font.render(footer, True, (239, 209, 157))
+        self.screen.blit(footer_surface, footer_surface.get_rect(center=(sx + width // 2, sy + height - 18)))
 
     def render_death_save_menu(self):
         """

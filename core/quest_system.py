@@ -32,7 +32,7 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
         if definition.get("type") != "location_bounty":
             raise ValueError(f"Unsupported quest type in {path}: {definition.get('type')!r}")
 
-        for section_name in ("location", "encounter", "objective", "turn_in", "reward", "messages"):
+        for section_name in ("location", "encounter", "objective", "turn_in", "reward", "messages", "poster"):
             if not isinstance(definition.get(section_name), dict):
                 raise ValueError(f"Quest definition {path} must include a {section_name!r} object")
         required_fields = {
@@ -46,6 +46,7 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
                 "abandoned", "progress_location", "progress_items", "travel_hint",
                 "defeat_hint", "collect_hint",
             ),
+            "poster": ("title", "task", "graphic", "description"),
         }
         for section_name, fields in required_fields.items():
             missing = [field for field in fields if field not in definition[section_name]]
@@ -56,6 +57,10 @@ def load_quest_definitions(content_root=QUEST_CONTENT_ROOT):
         for field in ("title", "description"):
             if not isinstance(definition.get(field), str) or not definition[field]:
                 raise ValueError(f"Quest definition {path} must have a non-empty {field}")
+        for field in required_fields["poster"]:
+            value = definition["poster"][field]
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"Quest definition {path} poster.{field} must be a non-empty string")
         for section, field in (
             ("location", "max_chunk_distance"),
             ("location", "trigger_radius"),
