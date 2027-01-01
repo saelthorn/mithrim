@@ -2467,12 +2467,10 @@ def _generate_rivers(world_map, width, height, num_rivers):
     still needs one ahead of its own, later, final pass.
     """
     if num_rivers is None:
-        # //900 rather than the old //1800 -- roughly double the old count,
-        # so that once sources round-robin across continents (see
-        # _generate_world_rivers), there's enough requested to give most
-        # or all of the world's separate landmasses at least one river
-        # instead of just the two or three biggest.
-        num_rivers = max(3, (width * height) // 900)
+        # A denser network makes rivers more likely to cross chunks players
+        # actually explore, while round-robin source selection still spreads
+        # them across the world's separate landmasses.
+        num_rivers = max(4, (width * height) // 200)
 
     _generate_world_rivers(world_map, num_rivers)
     _apply_river_moisture(world_map.moisture, world_map.river_edges, width, height)

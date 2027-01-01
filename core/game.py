@@ -5240,6 +5240,11 @@ class Game:
         # crossing. take_turn() has them fall in beside the player over
         # its next few turns regardless of exactly where they land here.
         taken_positions = {(self.player.x, self.player.y)}
+        taken_positions.update(
+            (entity.x, entity.y)
+            for entity in chunk.get("population", [])
+            if getattr(entity, "alive", True)
+        )
         for companion in self.companions:
             companion.x, companion.y = self._find_open_tile_near_player(taken_positions)
             taken_positions.add((companion.x, companion.y))
@@ -5279,23 +5284,22 @@ class Game:
         Find a walkable, non-water tile near the player that isn't
         already in `taken_positions` -- used by generate_overworld_map()
         to give each escort companion its own tile after a chunk
-        transition instead of stacking them all on the player's tile.
+        transition instead of stacking them on an occupied tile.
 
         Searches outward ring by ring (Chebyshev distance) from the
         player so the closest available spot always wins, and always
         adds its own result to nothing -- the caller is responsible for
         adding the returned position to `taken_positions` before asking
-        for the next one, so two calls in a row never collide.
+        for the next one, so two calls in a row never collide. After the
+        nearby search, it continues across the whole map rather than
+        returning an occupied tile.
 
-        Falls back to the player's own tile if nothing suitable turns up
-        within max_radius (e.g. a companion cornered against water or
-        map edge) -- companions have blocks_movement=False, so sharing a
-        tile for a moment is a harmless visual overlap rather than a
-        stuck-entity bug, and take_turn() will spread them back out on
-        its own over the next few turns as the player moves.
+        Raises if the map has no unoccupied walkable dry tile. Sharing a
+        tile would hide one entity and can make a rescued victim appear
+        to overlap a companion.
         """
         width, height = self.game_map.width, self.game_map.height
-        for radius in range(1, max_radius + 1):
+        for radius in range(1, max(max_radius, width, height)):
             for dx in range(-radius, radius + 1):
                 for dy in range(-radius, radius + 1):
                     if max(abs(dx), abs(dy)) != radius:
@@ -5308,7 +5312,7 @@ class Game:
                     if not self.game_map.is_walkable(x, y) or is_water_tile(self.game_map.tiles[y][x]):
                         continue
                     return (x, y)
-        return (self.player.x, self.player.y)
+        raise RuntimeError("No unoccupied walkable dry tile available for entity placement")
 
     def _start_chunk_transition(self, chunk_coord, spawn_pos):
         """

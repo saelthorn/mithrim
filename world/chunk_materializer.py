@@ -1508,6 +1508,26 @@ def _trace_perlin_worm_river(
     return river_positions
 
 
+def _perlin_worm_lake_positions(heightmap, perm, chunk_coord, lake_radius):
+    """Stamp a deterministic, irregular lake at this chunk's low basin."""
+    width, height = heightmap.width, heightmap.height
+    basin = _lowest_basin(heightmap)
+    world_offset = (chunk_coord[0] * width, chunk_coord[1] * height)
+    lake_positions = set()
+    _stamp_noisy_blob(
+        lake_positions,
+        basin,
+        width,
+        height,
+        lake_radius,
+        perm,
+        world_offset,
+        noise_scale=max(4.0, lake_radius * 2.3),
+        roughness=0.55,
+    )
+    return lake_positions
+
+
 def _perlin_worm_river_positions(heightmap, perm, chunk_coord, width_radius=1, lake_radius=None):
     """
     Carve one coherent river from a high source into the chunk's lowest basin.
@@ -1521,20 +1541,10 @@ def _perlin_worm_river_positions(heightmap, perm, chunk_coord, width_radius=1, l
     basin = _lowest_basin(heightmap)
     sources = _high_sources_near_edge(heightmap, basin)
     lake_radius = lake_radius if lake_radius is not None else max(3, min(width, height) // 12)
-    world_offset = (chunk_coord[0] * width, chunk_coord[1] * height)
-
-    lake_positions = set()
-    _stamp_noisy_blob(
-        lake_positions,
-        basin,
-        width,
-        height,
-        lake_radius,
-        perm,
-        world_offset,
-        noise_scale=max(4.0, lake_radius * 2.3),
-        roughness=0.55,
+    lake_positions = _perlin_worm_lake_positions(
+        heightmap, perm, chunk_coord, lake_radius
     )
+    world_offset = (chunk_coord[0] * width, chunk_coord[1] * height)
 
     river_positions = set()
     for source in sources:
@@ -2252,6 +2262,19 @@ def generate_chunk_context(game_map, chunk_coord, world_seed, biome=None, world_
         # discontinuity, so no local river is traced here.
         river_positions = set()
         lake_positions = set()
+        # Unlike rivers, enclosed lakes need no matching feature at chunk edges.
+        lake_rng = _chunk_materialization_rng(chunk_coord, world_seed, salt=0x1A6E)
+        if lake_rng.random() < 0.4:
+            lake_positions = {
+                (x, y)
+                for x, y in _perlin_worm_lake_positions(
+                    heightmap,
+                    perm,
+                    chunk_coord,
+                    lake_radius=max(2, min(width, height) // 24),
+                )
+                if local_terrain[y][x] is not ChunkBiome.OCEAN
+            }
     else:
         heightmap = _generate_ridge_heightmap(
             width,
