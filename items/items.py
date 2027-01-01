@@ -304,6 +304,31 @@ class Book(Item):
         return True
 
 
+class QuestParchment(Book):
+    """Readable quest contract that remains in the player's inventory."""
+    def __init__(self, quest_id, title, description):
+        super().__init__(
+            name="Open Parchment",
+            char="op",
+            color=(230, 210, 160),
+            description=title,
+            text=description,
+            price=0,
+            unique=False,
+        )
+        self.quest_id = quest_id
+
+
+class QuestTrophy(Item):
+    """A stackable proof item collected for a specific quest."""
+    stackable = True
+    max_stack = 20
+
+    def __init__(self, quest_id, name, description):
+        super().__init__(name, "qt", (190, 170, 140), description, price=0)
+        self.quest_id = quest_id
+
+
 # ── Books (content/books/*.json) ─────────────────────────────────────────
 # Books live as data, not Python, so writing a new one is just dropping a
 # JSON file under BOOKS_CONTENT_ROOT -- organize them into subfolders

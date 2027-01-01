@@ -291,6 +291,7 @@ def setup_tile_mapping():
         '}2': (6 * CELL_DIM, 17 * CELL_DIM),  # Tavern Barrel Two
         '5':  (7 * CELL_DIM, 17 * CELL_DIM),  # Shelf
         '52': (8 * CELL_DIM, 17 * CELL_DIM),  # Shelf Two
+        'qbd': (8 * CELL_DIM, 17 * CELL_DIM),  # Quest board placeholder (Shelf Two)
         '--': (9 * CELL_DIM, 17 * CELL_DIM),  # Bed
         'fg': (10 * CELL_DIM, 17 * CELL_DIM),  # Forge
         'av': (11 * CELL_DIM, 17 * CELL_DIM),  # Anvil

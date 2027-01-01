@@ -30,6 +30,7 @@ class GameState:
     PARTY_MENU = "party_menu"  # G -- follower roster and companion equipment
     COMPANION_MENU = "companion_menu"  # A recruited CombatCompanion's stance/dismiss choice menu
     RECRUIT_MENU = "recruit_menu"  # A tavern patron's hire/decline choice menu
+    QUEST_BOARD_MENU = "quest_board_menu"
     DUNGEON_NPC_MENU = "dungeon_npc_menu"  # A freed dungeon NPC's escort choice
     REST_MENU = "rest_menu"  # Player short rest / long rest choice menu
     GAME_OVER = "game_over" # NEW: Add GAME_OVER state
@@ -273,6 +274,7 @@ DEATH_SAVE_ATTACKER_MESSAGE_TEMPLATES = [
 DEATH_SAVE_ATTACKER_DAMAGE_TEMPLATE = (
     "{attacker} hit you for {damage} {damage_type} before everything went dark..."
 )
+from core.quest_system import QuestManager
 
 
 def _ambient_time_period(hour_of_day):
@@ -394,7 +396,7 @@ from items.items import (
 )
 
 from core.pathfinding import astar
-from world.tile import floor, dungeon_floor_two, dungeon_floor_three, dungeon_floor_four, MimicTile, TrapTile, FireElementalTile, caravan, ritual_circle, barricade, ambush_tree, ground, overworld_cobweb, gravestone, gravestone_two, gravestone_three, tent 
+from world.tile import floor, dungeon_floor_two, dungeon_floor_three, dungeon_floor_four, MimicTile, TrapTile, FireElementalTile, caravan, ritual_circle, barricade, ambush_tree, ground, overworld_cobweb, gravestone, gravestone_two, gravestone_three, tent, mountain
 from world.bloodstain import Bloodstain
 from world.altar import Altar
 from world.water_features import river, lake, is_water_tile # NEW: Import water tiles and helper
@@ -512,6 +514,7 @@ class Game:
         # Innkeeper, or by a companion's own die() if they're killed
         # along the way.
         self.companions = []
+        self.quest_manager = QuestManager()
         # Recruited CombatCompanions (entities/companions.py) -- a
         # separate list from self.companions above, which stays reserved
         # for non-combat EscortCompanion escort deliverables. Unlike
@@ -638,6 +641,9 @@ class Game:
         self._chest_menu_target = None  # Locked chest awaiting player's choice
         self._innkeeper_menu_target = None  # Innkeeper awaiting player's Buy Food / Rest / Leave choice
         self._innkeeper_menu_return_state = GameState.OVERWORLD  # Where INNKEEPER_MENU itself returns to (see open_innkeeper_menu())
+        self._quest_board_return_state = GameState.OVERWORLD
+        self._quest_board_chunk = self.overworld_chunk_coord
+        self._quest_abandon_confirmation = False
         self._companion_menu_target = None  # CombatCompanion awaiting player's stance/dismiss choice
         self._companion_menu_return_state = GameState.OVERWORLD  # Where COMPANION_MENU itself returns to (see open_companion_menu())
         self._recruit_menu_target = None  # Tavern patron (Townsfolk) awaiting player's hire/decline choice
@@ -3047,6 +3053,76 @@ class Game:
                 spawn_candidates.append((x, y))
         return spawn_candidates
 
+    def spawn_quest_location_encounter(self, quest_run_id, destination, quest_definition):
+        """Spawn and persist the encounter authored for a quest destination."""
+        chunk_coord = self.overworld_chunk_coord
+        chunk = self.overworld_chunks.get(chunk_coord)
+        if chunk is None or self.game_state != GameState.OVERWORLD:
+            raise RuntimeError("Quest location encounter requires a loaded overworld chunk")
+
+        encounter = quest_definition["encounter"]
+        location = quest_definition["location"]
+        monster_types = {"goblin": Goblin}
+        monster_class = monster_types.get(encounter["monster"])
+        if monster_class is None:
+            raise ValueError(f"Unsupported quest monster type: {encounter['monster']!r}")
+
+        center_x, center_y = destination
+        structure_positions = chunk.get("structure_positions", set())
+        occupied = {
+            (entity.x, entity.y)
+            for entity in chunk.get("population", [])
+            if getattr(entity, "alive", True)
+        }
+        occupied.update(
+            (entity.x, entity.y)
+            for entity in self.entities
+            if getattr(entity, "alive", True)
+        )
+        occupied.add((self.player.x, self.player.y))
+
+        candidates = []
+        radius = encounter["spawn_radius"]
+        minimum_distance = encounter.get("minimum_distance_from_destination", 1)
+        for dy in range(-radius, radius + 1):
+            for dx in range(-radius, radius + 1):
+                x, y = center_x + dx, center_y + dy
+                if max(abs(dx), abs(dy)) <= minimum_distance:
+                    continue
+                if not (0 <= x < self.game_map.width and 0 <= y < self.game_map.height):
+                    continue
+                tile = self.game_map.tiles[y][x]
+                if (
+                    (x, y) in occupied
+                    or (location.get("exclude_structures", True) and (x, y) in structure_positions)
+                    or not self.game_map.is_walkable(x, y)
+                    or (location.get("exclude_water", True) and is_water_tile(tile))
+                    or (location.get("exclude_mountain_tiles", True) and tile is mountain)
+                ):
+                    continue
+                candidates.append((x, y))
+
+        random.shuffle(candidates)
+        encounter_count = encounter["count"]
+        if len(candidates) < encounter_count:
+            return []
+
+        spawned = []
+        for x, y in candidates[:encounter_count]:
+            monster = monster_class(x, y)
+            monster.quest_run_id = quest_run_id
+            monster.roll_initiative()
+            spawned.append(monster)
+
+        if not spawned:
+            raise RuntimeError("No valid tiles remain for the quest location encounter")
+
+        chunk.setdefault("population", []).extend(spawned)
+        self.entities.extend(spawned)
+        self.turn_order.extend(spawned)
+        self._resort_turn_order_preserving_current()
+        return spawned
+
     def _filter_world_encounter_spawn_candidates(self, candidates):
         """Keep only tiles that are still walkable and unoccupied at spawn time.
 
@@ -4336,6 +4412,56 @@ class Game:
         self.game_state = GameState.INNKEEPER_MENU
         self.stories.fire_talk(innkeeper, instigator=self.player)
 
+    def open_quest_board_menu(self):
+        self._quest_board_return_state = self.game_state
+        self._quest_board_chunk = self.overworld_chunk_coord
+        self._quest_abandon_confirmation = False
+        self.game_state = GameState.QUEST_BOARD_MENU
+
+    def handle_quest_board_menu_input(self, key):
+        if self._quest_abandon_confirmation:
+            if key == pygame.K_1:
+                self.quest_manager.abandon(self)
+                self._quest_abandon_confirmation = False
+                self.game_state = self._quest_board_return_state
+            elif key in (pygame.K_2, pygame.K_ESCAPE, pygame.K_f):
+                self._quest_abandon_confirmation = False
+            return
+
+        if key in (pygame.K_ESCAPE, pygame.K_f, pygame.K_2):
+            self.game_state = self._quest_board_return_state
+            return
+
+        if key == pygame.K_3 and self.quest_manager.status in ("active", "reported"):
+            self._quest_abandon_confirmation = True
+            return
+
+        if key != pygame.K_1:
+            return
+
+        if self.quest_manager.status == "available":
+            self.quest_manager.accept(self, self._quest_board_chunk)
+        elif self.quest_manager.status == "active":
+            if not self.quest_manager.report(self, "quest_board"):
+                current = self.quest_manager.trophy_count(self.player)
+                if not self.quest_manager.location_complete:
+                    progress = (
+                        f"{current}/{self.quest_manager.required_count} "
+                        f"{self.quest_manager.objective_display_name}"
+                    )
+                    message = self.quest_manager.definition["messages"]["progress_location"].format(
+                        progress=progress
+                    )
+                else:
+                    message = self.quest_manager.definition["messages"]["progress_items"].format(
+                        required=self.quest_manager.required_count,
+                        items=self.quest_manager.objective_display_name,
+                        progress=f"{current}/{self.quest_manager.required_count}",
+                    )
+                self.message_log.add_message(message, (180, 220, 255))
+        elif self.quest_manager.status == "reported":
+            self.game_state = self._quest_board_return_state
+
     def open_rest_menu(self):
         """Open the short rest / long rest choice menu."""
         if not self.player:
@@ -4714,6 +4840,11 @@ class Game:
         tavern_tile = self._tavern_entrance_tile(placed_tiles) if placed_tiles else None
 
         if placed_tiles:
+            chunk = self.overworld_chunks.get(self.overworld_chunk_coord)
+            if chunk is not None:
+                chunk.setdefault("structure_positions", set()).update(
+                    (x, y) for x, y, _ in placed_tiles
+                )
             # This tavern is placed directly rather than through
             # create_town_npcs(), so -- like its NPCs below -- any chests
             # its blueprint's item_map declares (structures.py's "c" ->
@@ -4912,6 +5043,39 @@ class Game:
         self.font_small = pygame.font.SysFont('consolas', 14)
         
 
+    def _ensure_overworld_chunk(self, chunk_coord):
+        chunk = self.overworld_chunks.get(chunk_coord)
+        if chunk is not None:
+            return chunk
+
+        chunk_map = GameMap(OVERWORLD_CHUNK_WIDTH, OVERWORLD_CHUNK_HEIGHT)
+        biome = self.get_chunk_biome(chunk_coord)
+        overworld_info = materialize_overworld_chunk(
+            chunk_map,
+            chunk_coord=chunk_coord,
+            world_seed=self.world_seed,
+            biome=biome,
+            world_map=self.world_map,
+        )
+        monster_population = self.spawn_overworld_monster_groups(
+            chunk_map, biome, overworld_info["dungeon_entrances"]
+        )
+        structure_positions = {
+            (x, y)
+            for footprint in overworld_info["structure_footprints"]
+            for x, y, _ in footprint
+        }
+        chunk = {
+            "map": chunk_map,
+            "dungeon_entrances": overworld_info["dungeon_entrances"],
+            "population": overworld_info["population"] + monster_population,
+            "structure_positions": structure_positions,
+            "biome": overworld_info["dominant_biome"],
+            "fov": FOV(chunk_map),
+        }
+        self.overworld_chunks[chunk_coord] = chunk
+        return chunk
+
     def generate_overworld_map(self, chunk_coord=None, spawn_pos=None):
         """
         Enter the overworld at the given chunk (defaulting to whichever chunk the
@@ -4935,42 +5099,7 @@ class Game:
         entering_new_chunk = chunk_coord != self.overworld_chunk_coord
         self.overworld_chunk_coord = chunk_coord
 
-        if chunk_coord not in self.overworld_chunks:
-            # Sized to feel like a real overworld rather than another dungeon floor —
-            # noticeably larger than a generate_level() dungeon map (120x100).
-            chunk_map = GameMap(OVERWORLD_CHUNK_WIDTH, OVERWORLD_CHUNK_HEIGHT)
-            biome = self.get_chunk_biome(chunk_coord)
-            
-            overworld_info = materialize_overworld_chunk(
-                chunk_map,
-                chunk_coord=chunk_coord,
-                world_seed=self.world_seed,
-                biome=biome,
-                world_map=self.world_map,
-            )
-            monster_population = self.spawn_overworld_monster_groups(
-                chunk_map, biome, overworld_info["dungeon_entrances"]
-            )
-            self.overworld_chunks[chunk_coord] = {
-                "map": chunk_map,
-                "dungeon_entrances": overworld_info["dungeon_entrances"],
-                "population": overworld_info["population"] + monster_population,
-                # This chunk's actual dominant biome, as materialized --
-                # not world_map.biome_at(chunk_coord), which is only the
-                # single discrete classification of the chunk's coarse
-                # world-map cell and can disagree with what the chunk
-                # actually turned out to be mostly made of (a cell
-                # classified OCEAN can still materialize as a mostly-land
-                # coastal chunk). See render_world_map_screen()'s status
-                # line in ui_screens.py for why this is cached here rather
-                # than re-derived from world_map on every render.
-                "biome": overworld_info["dominant_biome"],
-                # Its own FOV, cached alongside the map so revisiting this chunk
-                # later restores what's already been explored instead of
-                # resetting it (see the restore below).
-                "fov": FOV(chunk_map),
-            }
-
+        self._ensure_overworld_chunk(chunk_coord)
         chunk = self.overworld_chunks[chunk_coord]
         self.game_map = chunk["map"]
         self.dungeon_entrance_positions = chunk["dungeon_entrances"]
@@ -5051,6 +5180,7 @@ class Game:
         self.message_log.add_message("=== THE OVERWORLD ===", (240, 240, 240))
         self.message_log.add_message("Walk onto a dungeon entrance to descend, or off the map's edge to keep exploring.", (150, 150, 255))
         self.minimap_needs_redraw = True  # New map, redraw minimap
+        self.quest_manager.on_player_moved(self)
 
     def _find_open_tile_near_player(self, taken_positions, max_radius=4):
         """
@@ -6905,6 +7035,7 @@ class Game:
         entity._fire_kill_reported = True
         self.stories.fire_kill(entity, instigator=killer or self.player, group_id=getattr(entity, "group_id", None))
         self._apply_kill_world_effects(entity)
+        self.quest_manager.record_monster_kill(entity, self)
 
     def _apply_kill_world_effects(self, entity):
         for faction, delta in getattr(entity, "kill_reputation", {}).items():
@@ -6967,6 +7098,8 @@ class Game:
         for entity in self.entities:
             if getattr(entity, "alive", True):
                 continue
+            if isinstance(entity, Monster):
+                self.quest_manager.record_monster_kill(entity, self)
             if getattr(entity, "group_id", None) or getattr(entity, "kill_reputation", None) or getattr(entity, "world_scar_on_death", None):
                 self._notify_monster_killed(entity)
 
@@ -7154,6 +7287,9 @@ class Game:
             return True
         if state == GameState.INNKEEPER_MENU:
             self.handle_innkeeper_menu_input(pygame.K_ESCAPE)
+            return True
+        if state == GameState.QUEST_BOARD_MENU:
+            self.handle_quest_board_menu_input(pygame.K_ESCAPE)
             return True
         if state == GameState.PARTY_MENU:
             self.handle_party_menu_input(pygame.K_ESCAPE)
@@ -7419,6 +7555,10 @@ class Game:
                 elif self.game_state == GameState.INNKEEPER_MENU:
                     self.handle_innkeeper_menu_input(event.key)
                     return True  # Consume all input while menu is open
+
+                elif self.game_state == GameState.QUEST_BOARD_MENU:
+                    self.handle_quest_board_menu_input(event.key)
+                    return True
 
                 # --- Party Menu ---
                 elif self.game_state == GameState.PARTY_MENU:
@@ -7703,6 +7843,10 @@ class Game:
                             landmark = self.check_overworld_landmark_interaction(target_position)
                             if landmark:
                                 self.interact_with_landmark(landmark)
+                                return True
+
+                            if selected_tile.name == "Quest Board" and self.interaction_mode == InteractionMode.DIALOGUE:
+                                self.open_quest_board_menu()
                                 return True
 
                             monster = selected_entity if isinstance(selected_entity, Monster) else None
@@ -8283,7 +8427,8 @@ class Game:
             the overworld, so Buy Food -> Leave -> Rest is one continuous
             conversation with the innkeeper instead of three separate
             approaches.
-        [3] / ESC / F -- leave, no purchase or rest.
+        [3] -- claim a reported bounty when one is ready, otherwise leave.
+        ESC / F -- leave.
         """
         innkeeper = self._innkeeper_menu_target
         if not innkeeper:
@@ -8299,7 +8444,23 @@ class Game:
         elif key == pygame.K_2:
             innkeeper.offer_trade(self.player, self)  # Opens SHOP_MENU scoped to the innkeeper's food menu
 
-        elif key in (pygame.K_3, pygame.K_ESCAPE, pygame.K_f):
+        elif (
+            key == pygame.K_3
+            and self.quest_manager.status == "reported"
+            and self.quest_manager.can_claim_reward_at("innkeeper")
+        ):
+            self.quest_manager.claim_reward(self, "innkeeper")
+            self.game_state = self._innkeeper_menu_return_state or GameState.OVERWORLD
+            self._innkeeper_menu_target = None
+
+        elif key in (pygame.K_ESCAPE, pygame.K_f) or (
+            key == (
+                pygame.K_4
+                if self.quest_manager.status == "reported"
+                and self.quest_manager.can_claim_reward_at("innkeeper")
+                else pygame.K_3
+            )
+        ):
             self.game_state = self._innkeeper_menu_return_state or GameState.OVERWORLD
             self._innkeeper_menu_target = None
 
@@ -9047,6 +9208,9 @@ class Game:
                 if isinstance(target_tile_obj, TrapTile) and not target_tile_obj.trap_instance.is_disarmed and not target_tile_obj.trap_instance.is_triggered:
                     target_tile_obj.trap_instance.trigger(self.player, self, new_x, new_y)
                     return True # Action taken (triggered trap)
+
+                if self.game_state == GameState.OVERWORLD and self.quest_manager.on_player_moved(self):
+                    return True  # Authored quest encounter takes priority over random encounters
 
                 # --- NEW: Random overworld encounter ---
                 # A small per-step chance to interrupt travel with a narrative
@@ -9806,6 +9970,7 @@ class Game:
                     # Fade-out complete, now transition to character creation
                     self.entities.clear()
                     self.player = None
+                    self.quest_manager = QuestManager()
                     self._game_over_displayed = False
                     self.death_screen_animation_phase = 0 # Reset for next death
                     self.death_screen_alpha = 0 # Reset for next death
@@ -10135,6 +10300,20 @@ class Game:
                 self.camera.update(self.player.x, self.player.y, self.game_map.width, self.game_map.height)
 
             self.render_map_with_fov()
+
+            if self.game_state == GameState.OVERWORLD:
+                marker_pos = self.quest_manager.local_marker_position(self.overworld_chunk_coord)
+                if marker_pos is not None and self.camera.is_in_viewport(*marker_pos):
+                    marker_x, marker_y = self.camera.world_to_screen(*marker_pos)
+                    marker_font = pygame.font.Font(None, 24)
+                    marker = marker_font.render("!", True, (255, 220, 70))
+                    self.internal_surface.blit(
+                        marker,
+                        (
+                            int(marker_x * config.TILE_SIZE + (config.TILE_SIZE - marker.get_width()) / 2),
+                            int(marker_y * config.TILE_SIZE + (config.TILE_SIZE - marker.get_height()) / 2),
+                        ),
+                    )
             
             # Render altars
             if hasattr(self.game_map, 'altars'):
@@ -10315,6 +10494,9 @@ class Game:
         if self.game_state == GameState.INNKEEPER_MENU and self._innkeeper_menu_target:
             self.render_innkeeper_menu()
 
+        if self.game_state == GameState.QUEST_BOARD_MENU:
+            self.render_quest_board_menu()
+
         # A recruited companion's stance/dismiss overlay — drawn over the world, under nothing else
         if self.game_state == GameState.COMPANION_MENU and self._companion_menu_target:
             self.render_companion_menu()
@@ -10421,6 +10603,68 @@ class Game:
             self.screen.blit(s_surf, (sx + PAD, y))
             y += font_body.get_linesize() + 6
 
+    def render_quest_board_menu(self):
+        try:
+            font_title = pygame.font.SysFont("consolas", 16, bold=True)
+            font_body = pygame.font.SysFont("consolas", 14)
+        except Exception:
+            font_title = pygame.font.Font(None, 18)
+            font_body = pygame.font.Font(None, 16)
+
+        manager = self.quest_manager
+        PAD = 14
+        W = 480
+        H = 205
+        sx = (config.GAME_AREA_WIDTH - W) // 2
+        sy = (config.SCREEN_HEIGHT - H) // 2
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
+        _cc_heading(self.screen, "NOTICE BOARD", sx + PAD, sy + PAD, W - PAD * 2, font_title)
+
+        if self._quest_abandon_confirmation:
+            detail = "Abandon this bounty? Its parchment, trophies, and active encounter will be removed."
+            choices = ("[1] Abandon bounty", "[2] Keep quest")
+        elif manager.status == "available":
+            detail = manager.description
+            choices = ("[1] Accept bounty", "[2] Leave")
+        elif manager.status == "active":
+            current = manager.trophy_count(self.player)
+            if not manager.encounter_started:
+                progress = manager.definition["messages"]["travel_hint"]
+            elif manager.location_complete:
+                progress = manager.definition["messages"]["collect_hint"]
+            else:
+                progress = manager.definition["messages"]["defeat_hint"]
+            detail = (
+                f"{manager.title}: {progress} "
+                f"{manager.objective_display_name}: {current}/{manager.required_count}."
+            )
+            choices = (
+                "[1] Report completed bounty"
+                if manager.location_complete and current >= manager.required_count
+                else "[1] Check progress",
+                "[3] Abandon bounty",
+            )
+        else:
+            detail = "Bounty reported. Speak with the innkeeper to claim your reward."
+            choices = ("[1] Close", "[3] Abandon bounty")
+
+        y = sy + PAD + 38
+        for line in self._wrap_text(detail, font_body, W - PAD * 2):
+            self.screen.blit(font_body.render(line, True, (220, 210, 185)), (sx + PAD, y))
+            y += font_body.get_linesize()
+        y += 12
+        for choice in choices:
+            self.screen.blit(font_body.render(choice, True, (230, 210, 160)), (sx + PAD, y))
+            y += font_body.get_linesize() + 4
+        self.screen.blit(
+            font_body.render(
+                "ESC / F closes" if not self._quest_abandon_confirmation else "ESC / F keeps quest",
+                True,
+                (150, 150, 150),
+            ),
+            (sx + PAD, sy + H - PAD - font_body.get_linesize()),
+        )
+
     def render_death_save_menu(self):
         """
         Draws the death-saving-throw overlay while the player is unconscious
@@ -10523,7 +10767,11 @@ class Game:
         # --- Layout (identical footprint to render_chest_menu) ---
         PAD   = 14
         W     = 440
-        H     = 180
+        has_bounty = (
+            self.quest_manager.status == "reported"
+            and self.quest_manager.can_claim_reward_at("innkeeper")
+        )
+        H     = 220 if has_bounty else 180
         sx    = (config.GAME_AREA_WIDTH - W) // 2
         sy    = (config.SCREEN_HEIGHT   - H) // 2
 
@@ -10550,12 +10798,16 @@ class Game:
                 food_sub,
                 (255, 220, 150),
             ),
-            (
-                "[3] Leave",
-                "ESC / F also cancels",
-                (150, 150, 150),
-            ),
         ]
+        if has_bounty:
+            options.append((
+                f"[3] Claim {self.quest_manager.reward_gold} gold bounty",
+                "Your reported quest is ready to turn in.",
+                (255, 215, 0),
+            ))
+            options.append(("[4] Leave", "ESC / F also cancels", (150, 150, 150)))
+        else:
+            options.append(("[3] Leave", "ESC / F also cancels", (150, 150, 150)))
 
         y = sy + PAD + 32
         for header, sub, color in options:
@@ -12827,4 +13079,24 @@ class Game:
                 self.minimap_surface,
                 (255, 178, 102),
                 (player_minimap_x, player_minimap_y, actual_minimap_tile_size, actual_minimap_tile_size)
+            )
+
+        marker_pos = (
+            self.quest_manager.local_marker_position(self.overworld_chunk_coord)
+            if self.game_state == GameState.OVERWORLD
+            else None
+        )
+        if marker_pos is not None:
+            marker_x = offset_x + marker_pos[0] * actual_minimap_tile_size
+            marker_y = offset_y + marker_pos[1] * actual_minimap_tile_size
+            center_x = marker_x + actual_minimap_tile_size // 2
+            pygame.draw.rect(
+                self.minimap_surface,
+                (255, 220, 70),
+                (center_x, marker_y, max(1, actual_minimap_tile_size // 3), actual_minimap_tile_size),
+            )
+            pygame.draw.rect(
+                self.minimap_surface,
+                (255, 220, 70),
+                (center_x, marker_y + actual_minimap_tile_size, max(1, actual_minimap_tile_size // 3), max(1, actual_minimap_tile_size // 3)),
             )

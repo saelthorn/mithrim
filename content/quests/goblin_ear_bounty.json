@@ -1,0 +1,54 @@
+{
+  "id": "goblin_ear_bounty",
+  "type": "location_bounty",
+  "title": "Goblin Ear Bounty",
+  "description": "A goblin band has been sighted near the marked location. Travel there to face them, collect three goblin ears, report the bounty at the notice board, then speak with the innkeeper for your reward.",
+  "parchment_hint": "The marked location is no more than {max_chunk_distance} chunks from this board.",
+  "location": {
+    "max_chunk_distance": 2,
+    "trigger_radius": 6,
+    "excluded_biomes": [
+      "ocean",
+      "mountains"
+    ],
+    "exclude_water": true,
+    "exclude_mountain_tiles": true,
+    "exclude_structures": true
+  },
+  "encounter": {
+    "monster": "goblin",
+    "count": 3,
+    "spawn_radius": 5,
+    "minimum_distance_from_destination": 1,
+    "arrival_message": "A goblin band rushes out from the marked location!",
+    "no_spawn_message": "There isn't enough safe space for the goblin band to appear. The marker remains."
+  },
+  "objective": {
+    "item_name": "Goblin Ear",
+    "display_name": "Goblin Ears",
+    "item_description": "Proof of a goblin defeated for the Goblin Ear Bounty.",
+    "required_count": 3
+  },
+  "turn_in": {
+    "location": "quest_board",
+    "innkeeper": "innkeeper",
+    "encounter_complete_message": "The goblin band is defeated. Collect the ears and return to the notice board.",
+    "reported_message": "The board records your completed bounty. Speak with the innkeeper to claim your reward."
+  },
+  "reward": {
+    "gold": 5,
+    "message": "The innkeeper pays you {gold} gold for the bounty."
+  },
+  "messages": {
+    "inventory_full": "Your inventory is full; the parchment stays on the board.",
+    "no_safe_destination": "No safe land destination is available nearby. Check the board again later.",
+    "accepted": "Bounty accepted: {title}. Follow the ! marker.",
+    "trophy_drop": "The goblin dropped a quest item: {item_name}!",
+    "abandoned": "You abandon the {title}.",
+    "progress_location": "Reach the marked location and defeat the goblins ({progress}).",
+    "progress_items": "Bring back {required} {items} ({progress}).",
+    "travel_hint": "Travel to the ! marker to find the goblins.",
+    "defeat_hint": "Defeat the goblin band at the marked location.",
+    "collect_hint": "The goblin band is defeated; collect the dropped ears."
+  }
+}

@@ -13,7 +13,7 @@ from world.tile import (
     shelf_three, bar_counter, shelf_two, tavern_barrel, tavern_crate, cob_web, wood_plank, tavern_floor, ladder, tavern_cobweb,
     window, flower_field, meadow, barrel, tent, campfire, giant_tree, fence, fence_gate, banner, washed_boat, sail_left, sail, 
     sail_right, overworld_cobweb, dragon_skull, dragon_skeleton, dragon_tail, tree, mountain, cob_web,
-    ritual_circle, gravestone, gravestone_two, gravestone_three, rubble, dungeon_entrance, cauldron, dungeon_pillar, torch, 
+    ritual_circle, gravestone, gravestone_two, gravestone_three, rubble, dungeon_entrance, cauldron, dungeon_pillar, torch, quest_board,
     bones, dead_forest, forge, anvil, pond, reeds, overworld_cauldron, overworld_two_crates, overworld_three_barrels, 
 )
 
@@ -601,7 +601,7 @@ STRUCTURE_BLUEPRINTS = {
         "Tavern",
         [
             "            ",
-            "  ##w##w### ",
+            " Q##w##w### ",
             "  +.jsh...# ",
             " ##k.g..7.# ",
             " #p.....|Aw ",
@@ -611,7 +611,7 @@ STRUCTURE_BLUEPRINTS = {
             "            ",
         ],
         {
-            "#": wall, "w": window, ".": tavern_floor, "j": tavern_floor, "*": tavern_cobweb, "s": shelf, "h": shelf_two, "o": tavern_floor, "r": tavern_floor, "g": tavern_floor, "c": tavern_crate, 
+            "#": wall, "w": window, ".": tavern_floor, "j": tavern_floor, "*": tavern_cobweb, "s": shelf, "h": shelf_two, "Q": quest_board, "o": tavern_floor, "r": tavern_floor, "g": tavern_floor, "c": tavern_crate, 
             "p": tavern_floor, "A": tavern_floor, "k": tavern_barrel_two, "I": bar_counter_two, "|": bar_counter_three, "7": bar_counter_four, "t": table, "+": door
         },
         walkable_chars={".", "p", "A", "o", "+"},

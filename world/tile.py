@@ -87,6 +87,7 @@ shelf_two = Tile(blocked=True, char='52', color=(139, 69, 19), block_sight=False
 shelf_three = Tile(blocked=True, char='53', color=(139, 69, 19), block_sight=False, name="Shelf Three")
 bed = Tile(blocked=True, char='--', color=(139, 69, 19), block_sight=False, name="Bed")
 hay = Tile(blocked=True, char='hy', color=(139, 69, 19), name="Hay")
+quest_board = Tile(blocked=True, char='qbd', color=(139, 69, 19), block_sight=False, name="Quest Board")
 
 # Overworld tile templates (used by world_generator.py)
 road = Tile(blocked=False, char='rd', color=(128, 128, 128), name="Road")

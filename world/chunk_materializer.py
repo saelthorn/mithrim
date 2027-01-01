@@ -2503,6 +2503,7 @@ def generate_chunk_context(game_map, chunk_coord, world_seed, biome=None, world_
         "population": population,
         "flavor": flavor,
         "town_buildings": town_buildings,
+        "structure_footprints": all_footprints,
         # The biome that actually covers most of THIS chunk's tiles --
         # distinct from world_map.biome_at(chunk_coord), which is only the
         # single discrete classification of the chunk's own coarse
@@ -2552,5 +2553,6 @@ def materialize_overworld_chunk(game_map, chunk_coord, world_seed, biome, world_
         "population": context["population"],
         "flavor": context["flavor"],
         "town_buildings": context["town_buildings"],
+        "structure_footprints": context["structure_footprints"],
         "dominant_biome": context["dominant_biome"],
     }

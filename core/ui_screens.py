@@ -861,6 +861,17 @@ def _draw_world_view(game, size):
     player_x, player_y = _to_view(*game.world_map_player)
     pygame.draw.rect(out, _MAP_PLAYER, (player_x + tile_px // 2 - marker // 2, player_y + tile_px // 2 - marker // 2, marker, marker), max(1, marker // 4))
 
+    quest_position = game.quest_manager.world_marker_position
+    if quest_position is not None:
+        quest_x, quest_y = _to_view(*quest_position)
+        quest_font = pygame.font.Font(None, max(14, tile_px * 3))
+        quest_marker = quest_font.render("!", True, (255, 220, 70))
+        out.blit(
+            quest_marker,
+            (quest_x + tile_px // 2 - quest_marker.get_width() // 2,
+             quest_y + tile_px // 2 - quest_marker.get_height() // 2),
+        )
+
     box = max(tile_px + 4, 9)
     pygame.draw.rect(out, _TEXT_BRIGHT, (center_x + tile_px // 2 - box // 2, center_y + tile_px // 2 - box // 2, box, box), 2)
 
