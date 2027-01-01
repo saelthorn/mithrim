@@ -169,21 +169,33 @@ def setup_tile_mapping():
         '&': (10 * CELL_DIM, 3 * CELL_DIM),  # Altar
         '-': (14 * CELL_DIM, 3 * CELL_DIM),  # Cave Floor
         ':': (15 * CELL_DIM, 3 * CELL_DIM),  # Cave Wall
+        '`5':   (16 * CELL_DIM, 3 * CELL_DIM),    # Cave Grass
+        ';2':   (17 * CELL_DIM,  3 * CELL_DIM),   # Cave Bones
+        '%2':   (18 * CELL_DIM,  3 * CELL_DIM),   # Cave Rubble
+        'ccw':  (19 * CELL_DIM,  3 * CELL_DIM),   # Cave Cobweb
+        '*2':   (20 * CELL_DIM,  3 * CELL_DIM),   # Cave Mushroom
+        ';3':   (21 * CELL_DIM,  3 * CELL_DIM),   # Cave Fresh Bones
+        'ct':   (22 * CELL_DIM, 3 * CELL_DIM),  # Cave Tent
+        'ccau': (23 * CELL_DIM, 3 * CELL_DIM),  # Cave Cauldron
+        'cs1':  (24 * CELL_DIM, 3 * CELL_DIM),  # Cave Shelf One
+        'cs2':  (25 * CELL_DIM, 3 * CELL_DIM),  # Cave Shelf Two
+        'cbrc': (26 * CELL_DIM, 3 * CELL_DIM),  # Cave Barricade
+        'cbnr': (27 * CELL_DIM, 3 * CELL_DIM),  # Cave Banner
         '+': (2 * CELL_DIM, 3 * CELL_DIM),   # Tavern Door
         ';': (1 * CELL_DIM, 4 * CELL_DIM),   # Bones
         '%': (2 * CELL_DIM, 4 * CELL_DIM),   # Rubble
         'x': (3 * CELL_DIM, 4 * CELL_DIM),   # Cobweb
         '*': (4 * CELL_DIM, 4 * CELL_DIM),   # Mushroom
         'fb':   (5 * CELL_DIM,  4 * CELL_DIM),  # Fresh Bones
-        '`':    (6 * CELL_DIM,  4 * CELL_DIM),   # Dungeon Grass
+        '`':    (6 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Grass
         'dp':   (7 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Pillar
         '.2':   (8 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Floor Two
         '.3':   (9 * CELL_DIM,  4 * CELL_DIM),  # Dungeon Floor Three
-        '.5':   (12 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Five 
-        '.6':   (13 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Six 
-        '.4':   (14 * CELL_DIM, 4 * CELL_DIM), # Dungeon Floor Four
+        '.5':   (12 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Floor Five 
+        '.6':   (13 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Floor Six 
+        '.4':   (14 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Floor Four
         'w':    (15 * CELL_DIM, 4 * CELL_DIM),  # Window
-        '`2':   (10 * CELL_DIM, 4 * CELL_DIM), # Dungeon Grass Two
+        '`2':   (10 * CELL_DIM, 4 * CELL_DIM),  # Dungeon Grass Two
         'dcau': (16 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Cauldron
         'dt':   (17 * CELL_DIM, 4 * CELL_DIM),    # Dungeon Tent
         'drc':  (18 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Ritual Circle
@@ -195,9 +207,12 @@ def setup_tile_mapping():
         'dtbl': (24 * CELL_DIM, 4 * CELL_DIM),   # Dungeon Table
         'd3b':  (20 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Three Barrels
         'd2c':  (21 * CELL_DIM, 5 * CELL_DIM),   # Dungeon Two Crates
-        'tm':   (7 * CELL_DIM,  5 * CELL_DIM),  # Tomb 
-        'otm':  (8 * CELL_DIM,  5 * CELL_DIM), # Open Tomb
+        'c3b':  (22 * CELL_DIM, 5 * CELL_DIM),   # Cave Three Barrels
+        'c2c':  (23 * CELL_DIM, 5 * CELL_DIM),   # Cave Two Crates
+        'tm':   (7 * CELL_DIM,  5 * CELL_DIM),   # Tomb 
+        'otm':  (8 * CELL_DIM,  5 * CELL_DIM),   # Open Tomb
         'dbd':  (9 * CELL_DIM,  5 * CELL_DIM),   # Dungeon Bed
+        'cbd':  (10 * CELL_DIM, 5 * CELL_DIM),   # Cave Bed
 
         'pd':  (11 * CELL_DIM, 3 * CELL_DIM),   # Prison Door (closed)
         'pdo': (12 * CELL_DIM, 3 * CELL_DIM),   # Prison Door (open)

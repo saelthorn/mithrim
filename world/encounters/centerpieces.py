@@ -174,17 +174,17 @@ def dress_cavern(game_map, hub, stairs_positions, is_final):
     spots = [(-5, -3), (5, -3), (-5, 3), (5, 3), (0, -5), (0, 5)]
     random.shuffle(spots)
     for dx, dy in spots[:4]:
-        _block(game_map, hub, cx + dx, cy + dy, tile.dungeon_tent, stairs_positions)
-    _block(game_map, hub, cx + 2, cy - 1, tile.dungeon_cauldron, stairs_positions)
+        _block(game_map, hub, cx + dx, cy + dy, tile.cave_tent, stairs_positions)
+    _block(game_map, hub, cx + 2, cy - 1, tile.cave_cauldron, stairs_positions)
     for dx in (-2, 2):
-        _block(game_map, hub, cx + dx, cy - 5, tile.dungeon_shelf_one, stairs_positions)
-        _block(game_map, hub, cx + dx, cy + 5, tile.dungeon_bed, stairs_positions)
+        _block(game_map, hub, cx + dx, cy - 5, tile.cave_shelf_one, stairs_positions)
+        _block(game_map, hub, cx + dx, cy + 5, tile.cave_bed, stairs_positions)
 
     _stockpile(game_map, hub, stairs_positions, 8)
-    _scatter(game_map, hub, (tile.bones, tile.bones, tile.fresh_bones, tile.rubble, tile.mushroom), 0.2, stairs_positions, 3, 9)
+    _scatter(game_map, hub, (tile.cave_bones, tile.cave_bones, tile.cave_fresh_bones, tile.cave_rubble, tile.cave_mushroom), 0.2, stairs_positions, 3, 9)
     if is_final:
         for dx in (-6, 6):
-            _block(game_map, hub, cx + dx, cy, tile.dungeon_banner, stairs_positions)
+            _block(game_map, hub, cx + dx, cy, tile.cave_banner, stairs_positions)
 
 
 def dress_hall_of_kings(game_map, hub, stairs_positions, is_final):

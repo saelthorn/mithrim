@@ -35,6 +35,20 @@ dungeon_floor_five = Tile(blocked=False, char='.5', color=(97, 95, 88), name="Du
 dungeon_floor_six = Tile(blocked=False, char='.6', color=(97, 95, 88), name="Dungeon Floor Six")
 dungeon_grass = Tile(blocked=False, char='`', color=(0, 160, 20), name="Dungeon Grass")
 dungeon_grass_two = Tile(blocked=False, char='`2', color=(0, 160, 20), name="Dungeon Grass Two")
+
+cave_grass = Tile(blocked=False, char='`5', color=(0, 160, 20), name="Cave Grass")
+cave_bones = Tile(blocked=False, char=';2', color=(200, 200, 180), name="Cave Bones")
+cave_rubble = Tile(blocked=False, char='%2', color=(150, 150, 150), name="Cave Rubble")
+cave_cobweb = Tile(blocked=True, char='ccw', color=(200, 200, 200), block_sight=False, destructible=True, name="Cave Cobweb")
+cave_mushroom = Tile(blocked=False, char='*2', color=(255, 0, 255), name="Cave Mushroom")
+cave_fresh_bones = Tile(blocked=False, char=';3', color=(200, 200, 180), name="Cave Fresh Bones")
+cave_tent = Tile(blocked=True, char='ct', color=(180, 40, 40), block_sight=True, destructible=True, name="Cave Tent")
+cave_cauldron = Tile(blocked=True, char='ccau', color=(80, 80, 80), block_sight=False, destructible=False, name="Cave Cauldron")
+cave_shelf_one = Tile(blocked=True, char='cs1', color=(139, 69, 19), block_sight=False, name="Cave Shelf One")
+cave_shelf_two = Tile(blocked=True, char='cs2', color=(139, 69, 19), block_sight=False, name="Cave Shelf Two")
+cave_barricade = Tile(blocked=True, char='cbrc', color=(101, 67, 33), block_sight=True, destructible=True, name="Cave Barricade")
+cave_banner = Tile(blocked=True, char='cbnr', color=(200, 0, 0), block_sight=False, destructible=True, name="Cave Banner")
+
 rubble = Tile(blocked=False, char='%', color=(150, 150, 150), name="Rubble")
 cob_web = Tile(blocked=True, char='x', color=(200, 200, 200), block_sight=False, destructible=True, name="Cobweb")   
 mushroom = Tile(blocked=False, char='*', color=(255, 0, 255), name="Mushroom")
@@ -52,7 +66,10 @@ dungeon_chair = Tile(blocked=False, char='dchr', color=(160, 82, 45), block_sigh
 dungeon_table = Tile(blocked=True, char='dtbl', color=(139, 69, 19), block_sight=False, name="Dungeon Table")
 dungeon_three_barrels = Tile(blocked=True, char='d3b', color=(74, 57, 0), block_sight=False, destructible=True, name="Dungeon Three Barrels")
 dungeon_two_crates = Tile(blocked=True, char='d2c', color=(74, 57, 0), block_sight=False, destructible=True, name="Dungeon Two Crates")
+cave_three_barrels = Tile(blocked=True, char='c3b', color=(74, 57, 0), block_sight=False, destructible=True, name="Cave Three Barrels")
+cave_two_crates = Tile(blocked=True, char='c2c', color=(74, 57, 0), block_sight=False, destructible=True, name="Cave Two Crates")
 dungeon_bed = Tile(blocked=True, char='dbd', color=(139, 69, 19), block_sight=False, name="Dungeon Bed")
+cave_bed = Tile(blocked=True, char='cbd', color=(139, 69, 19), block_sight=False, name="Cave Bed")
 
 prison_bars = Tile(blocked=True, char='pb', color=(160, 160, 180), block_sight=False, destructible=False, name="Prison Bars",)
 

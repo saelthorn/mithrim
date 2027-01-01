@@ -231,6 +231,13 @@ _ROOM_PROPS = [
     dungeon_grass, dungeon_grass_two, cob_web,
 ]
 
+_CAVE_ROOM_PROPS = [
+    tile.cave_grass, tile.cave_bones, tile.cave_rubble,
+    tile.cave_cobweb, tile.cave_mushroom, tile.cave_fresh_bones,
+    tile.cave_tent, tile.cave_cauldron, tile.cave_shelf_one,
+    tile.cave_shelf_two, tile.cave_barricade, tile.cave_banner,
+]
+
 
 class ShapedRoom:
     is_centerpiece = True
@@ -309,17 +316,17 @@ def _dig_room(game_map, room):
 
 
 def _dig_tunnel_h(game_map, x1, x2, y):
-    """Horizontal tunnel segment — always plain floor, no props."""
+    """Horizontal tunnel segment — uses visual floor variants."""
     for x in range(min(x1, x2), max(x1, x2) + 1):
         if game_map.tiles[y][x].blocked:   # don't overwrite existing floor
-            game_map.tiles[y][x] = tile.floor
+            game_map.tiles[y][x] = _plain_floor()
 
 
 def _dig_tunnel_v(game_map, y1, y2, x):
-    """Vertical tunnel segment — always plain floor, no props."""
+    """Vertical tunnel segment — uses visual floor variants."""
     for y in range(min(y1, y2), max(y1, y2) + 1):
         if game_map.tiles[y][x].blocked:
-            game_map.tiles[y][x] = tile.floor
+            game_map.tiles[y][x] = _plain_floor()
 
 
 def _tunnel_length(x1, y1, x2, y2):
@@ -1336,7 +1343,7 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
                     continue   # never overwrite prison bars/door/cell floor
                 if is_crypt_position(game_map, rx, ry):
                     continue   # never overwrite crypt tombs
-                if game_map.tiles[ry][rx] != tile.floor:
+                if game_map.tiles[ry][rx] not in (tile.floor, tile.cave_floor):
                     continue   # already replaced by pillar, variant, etc.
 
                 # Traps (only in designated trap rooms)
@@ -1358,7 +1365,8 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
                         game_map.tiles[ry][rx] = MimicTile(mimic, display_char, base.color, base.name)
                         game_map.items_on_ground.append(mimic)
                     else:
-                        game_map.tiles[ry][rx] = random.choice(room_props)
+                        props = _CAVE_ROOM_PROPS if getattr(room, "floor_tile", floor) is tile.cave_floor else room_props
+                        game_map.tiles[ry][rx] = random.choice(props)
 
         # --- Chest / chest mimic at room center ---
         if is_stair_room:
@@ -1430,7 +1438,7 @@ def generate_dungeon(game_map, level_number, max_rooms=32, room_min_size=8, room
     min_warrens, max_warrens = getattr(profile, "warrens", None) or (3, 5)
     generate_drunkard_warrens(
         game_map, level_number, _walkable_component(game_map, stairs_positions['up']),
-        warren_forbidden, room_props, randint(min_warrens, max_warrens)
+        warren_forbidden, _CAVE_ROOM_PROPS, randint(min_warrens, max_warrens)
     )
 
     return rooms, stairs_positions, torch_light_sources, prison_prisoners

@@ -11249,31 +11249,28 @@ class Game:
         sx  = (config.GAME_AREA_WIDTH - W) // 2
         sy  = (config.SCREEN_HEIGHT   - H) // 2
 
-        bg = pygame.Surface((W, H), pygame.SRCALPHA)
-        bg.fill((10, 8, 14, 220))
-        self.screen.blit(bg, (sx, sy))
-        pygame.draw.rect(self.screen, (255, 215, 0), (sx, sy, W, H), 2, border_radius=4)
+        _cc_frame(self.screen, pygame.Rect(sx, sy, W, H), fill=(19, 14, 19), inner=True)
 
         race = getattr(patron, 'visual_race', '???')
         class_name = getattr(patron, 'visual_class', '???')
-        title_surf = font_title.render(f"  {patron.name} -- {race} {class_name}", True, (255, 215, 0))
-        self.screen.blit(title_surf, (sx + PAD, sy + PAD))
+        title = f"{patron.name} -- {race} {class_name}".upper()
+        _cc_heading(self.screen, title, sx + PAD, sy + PAD, W - PAD * 2, font_title)
 
         cost = self.COMPANION_RECRUIT_COSTS.get(class_name, 40 * GOLD)
         afford_color = (90, 210, 90) if self.player.money >= cost else (210, 70, 70)
-        cost_surf = font_body.render(f"  Hire for {format_price(cost)}", True, afford_color)
-        self.screen.blit(cost_surf, (sx + PAD, sy + PAD + 24))
+        cost_surf = font_body.render(f"Hire for {format_price(cost)}", True, afford_color)
+        self.screen.blit(cost_surf, (sx + PAD, sy + PAD + 30))
 
         pygame.draw.line(
             self.screen, (60, 60, 75),
-            (sx + PAD, sy + PAD + 48), (sx + W - PAD, sy + PAD + 48)
+            (sx + PAD, sy + PAD + 52), (sx + W - PAD, sy + PAD + 52)
         )
 
         options = [
             ("[1] Recruit", "Pay and they join your party", afford_color),
             ("[2] Leave", "ESC / F also cancels", (150, 150, 150)),
         ]
-        y = sy + PAD + 58
+        y = sy + PAD + 62
         for header, sub, color in options:
             h_surf = font_body.render(header, True, color)
             s_surf = font_body.render(f"    {sub}", True, (90, 90, 100))
