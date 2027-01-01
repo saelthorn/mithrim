@@ -4,7 +4,7 @@ from world.tile import floor, MimicTile, TrapTile, PrisonDoorTile
 
 from core.status_effects import DivineStrikeBuff, PowerAttackBuff, EvasionBuff, PreciseStrikeBuff, Prepared, FleetFooted, AppliedToxins, HunterMarkBuff
 from core.status_effects import (
-    Restrained, Frightened, Poisoned, Burning, AcidBurned, Sundered, OffBalance, Pinned, Braced,
+    Restrained, Frightened, Poisoned, Burning, AcidBurned, Sundered, OffBalance, Pinned, Braced, Bleeding,
     get_effect, apply_to_monster
 )
 from core.game import GameState
@@ -3320,30 +3320,27 @@ class Brace(WeaponTechnique):
         return True
 
 
-class ExploitOpening(WeaponTechnique):
+class Pierce(WeaponTechnique):
     categories = ("Dagger",)
     requirement = "dagger"
-    OPENINGS = (Restrained, Frightened, Poisoned, Burning, AcidBurned, Sundered, OffBalance)
 
     def __init__(self):
-        super().__init__("Exploit Opening", "Bonus action: strike a debuffed foe with advantage and extra dice.", cooldown=3)
+        super().__init__("Pierce", "Guaranteed hit that causes the enemy to bleed for 4 turns.", cooldown=3)
         self.is_bonus_action = True
-        self.bonus_dice = 2
 
     def is_valid_target(self, game_instance, target):
-        if get_effect(target, self.OPENINGS):
-            return True
-        game_instance.message_log.add_message(f"The {target.name} has no opening to exploit.", (255, 150, 0))
-        return False
+        return True
 
     def strike(self, user, game_instance, target, weapon):
-        game_instance.handle_player_attack(
-            target, game_instance, advantage=True, weapon=weapon,
-            bonus_dice=self.bonus_dice, use_attack_power=False
+        hit = game_instance.handle_player_attack(
+            target, game_instance, weapon=weapon,
+            use_attack_power=False, guaranteed_hit=True
         )
-
-    def scale_with_level(self, player_level):
-        self.bonus_dice = 2 + (player_level - 1) // 5
+        if hit and target.alive:
+            apply_to_monster(target, Bleeding(duration=4, source=user))
+            game_instance.floating_texts.append(
+                FloatingText(target.x, target.y, "BLEEDING!", (220, 60, 60))
+            )
 
 
 class PinningShot(ArrowShot):
@@ -3378,6 +3375,6 @@ WEAPON_TECHNIQUES = {
     "Cleave": Cleave,
     "Sundering Strike": SunderingStrike,
     "Brace": Brace,
-    "Exploit Opening": ExploitOpening,
+    "Pierce": Pierce,
     "Pinning Shot": PinningShot,
 }

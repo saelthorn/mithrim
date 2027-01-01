@@ -9577,7 +9577,8 @@ class Game:
             apply_to_monster(monster, Halted())
 
     def handle_player_attack(self, target, game_instance, advantage=False, disadvantage=False,
-                             weapon=None, to_hit=0, bonus_dice=0, use_attack_power=True):
+                             weapon=None, to_hit=0, bonus_dice=0, use_attack_power=True,
+                             guaranteed_hit=False):
         if not target.alive:
             return False
         weapon = weapon or self.player.equipped_weapon
@@ -9749,9 +9750,12 @@ class Game:
 
         # Critical hit/fumble based on the final_d20_roll
         is_critical_hit = (final_d20_roll == 20)
-        is_critical_fumble = (final_d20_roll == 1)
+        is_critical_fumble = (final_d20_roll == 1) and not guaranteed_hit
     
-        if is_critical_hit:
+        if guaranteed_hit:
+            hit_successful = True
+            self.message_log.add_message("Pierce: guaranteed hit!", (100, 255, 100))
+        elif is_critical_hit:
             self.message_log.add_message(
                 "CRITICAL HIT! You strike a vital spot!",
                 (255, 255, 0)
